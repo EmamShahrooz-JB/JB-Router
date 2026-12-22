@@ -2,7 +2,7 @@
 
 The Deployer is a small website that installs JB-Router on **the visitor's own Cloudflare account** and keeps managing that installation afterwards: update, redeploy, change the address, replace or cut the Cloudflare connection.
 
-It is a separate Cloudflare Worker (`deployer/`), independent of JB-Router itself. Anyone can run a copy; see [Run your own copy](#run-your-own-copy).
+It is a separate Cloudflare Worker (`deployer/`), independent of JB-Router itself. The public copy runs at <https://jb-router.ir>. Anyone can run their own copy; see [Run your own copy](#run-your-own-copy).
 
 ## What a visitor does
 
