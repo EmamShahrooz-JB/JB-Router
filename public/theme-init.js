@@ -3,6 +3,13 @@
 // Kept as an external file (not inline) so the Content-Security-Policy can
 // forbid inline scripts.
 (function () {
+  // The page itself is served without the Worker, so the move to HTTPS happens
+  // here. Local addresses (localhost, IP literals, *.local) are left alone.
+  var host = location.hostname;
+  if (location.protocol === "http:" && host !== "localhost" && !/^[\d.]+$/.test(host) && host.charAt(0) !== "[" && !/\.local$/.test(host)) {
+    location.replace("https://" + location.host + location.pathname + location.search + location.hash);
+    return;
+  }
   try {
     var stored = localStorage.getItem("theme");
     var theme = stored ? (JSON.parse(stored).state || {}).theme : "system";

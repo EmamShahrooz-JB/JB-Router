@@ -57,6 +57,12 @@ A deploy reaches the edge Worker within seconds. A Durable Object that is busy k
 
 The first deploy to a new account needs a few seconds before the Durable Object is reachable; until then `/api/*` answers `503 core_unavailable`.
 
+## Addresses and HTTPS
+
+The Worker answers at its `workers.dev` address, or at your own domain when you configure one.
+
+Plain HTTP is not served. The API redirects reads to HTTPS and refuses writes with `403 https_required`; the dashboard page moves itself to HTTPS before it loads. Local development over `http://localhost` is unaffected.
+
 ## Build rules
 
 - **No top-level `await` in Worker code.** The module graph has cycles; esbuild turns a top-level await into async module initialisers that deadlock, and requests hang. `scripts/check-bundle.mjs` fails the build when one appears.
