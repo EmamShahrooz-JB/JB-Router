@@ -13,6 +13,7 @@ export function createFakeCloudflare({ account = "a".repeat(32), script = "jb-ro
     failNext: null,
     lastVersionForm: null,
     lastUploadAuth: null,
+    requireForceFor: null,
   };
   let counter = 0;
 
@@ -72,6 +73,7 @@ export function createFakeCloudflare({ account = "a".repeat(32), script = "jb-ro
       const body = JSON.parse(init.body);
       const target = state.versions.find((v) => v.id === body.versions[0].version_id);
       if (!target) return fail(404, "version not found", 10021);
+      if (state.requireForceFor === target.id && u.searchParams.get("force") !== "true") return fail(400, "Cannot rollback: The following secrets have changed: INITIAL_PASSWORD", 10220);
       const d = deploy(target.id, body.annotations?.["workers/message"], "api");
       d.code_update_strategy = body.code_update_strategy;
       return ok({ id: d.id });

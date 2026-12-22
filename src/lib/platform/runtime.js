@@ -12,6 +12,7 @@
  * @property {(p: Promise<any>) => void} waitUntil  Extends the DO lifetime
  * @property {string} [colo]       Cloudflare data-center code (last seen)
  * @property {string} [origin]     Public origin of this deployment (last seen)
+ * @property {(bookmark: string) => Promise<any>} [restoreToBookmark]  Schedules a point-in-time restore of the storage
  */
 
 const KEY = "__JB_ROUTER_RUNTIME__";

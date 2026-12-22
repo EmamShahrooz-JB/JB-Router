@@ -18,6 +18,7 @@
 import type { Env } from "./env";
 
 const API = "https://api.cloudflare.com/client/v4";
+const SECRETS_CHANGED_CODE = 10220;
 const PROBES = 3;
 const PROBE_GAP_MS = 8000;
 const QUIET_MS = 30_000;
@@ -48,13 +49,16 @@ export function rollbackTarget(latest: Deployment | undefined, now: number, runn
   const match = MARKER.exec(latest.annotations?.["workers/message"] ?? "");
   if (!match) return { skip: "the newest deployment was not made by the updater" };
   const versions = latest.versions ?? [];
-  if (versions.length !== 1 || versions[0].percentage !== 100) return { skip: "a gradual rollout is active" };
+  const only = versions.length === 1 ? versions[0] : undefined;
+  if (!only || only.percentage !== 100) return { skip: "a gradual rollout is active" };
   const age = now - Date.parse(latest.created_on ?? "");
   if (!Number.isFinite(age) || age < MIN_AGE_MS) return { skip: "the deployment is too recent to judge" };
   if (age > MAX_AGE_MS) return { skip: "the deployment is older than the watchdog window" };
-  if (runningVersionId && runningVersionId !== versions[0].version_id) return { skip: "this code is not the newest deployment" };
-  if (match[3] === versions[0].version_id) return { skip: "the deployment names itself as the previous version" };
-  return { to: match[3], from: versions[0].version_id, runId: match[2] };
+  if (runningVersionId && runningVersionId !== only.version_id) return { skip: "this code is not the newest deployment" };
+  const [, , runId, previous] = match;
+  if (!runId || !previous) return { skip: "the newest deployment was not made by the updater" };
+  if (previous === only.version_id) return { skip: "the deployment names itself as the previous version" };
+  return { to: previous, from: only.version_id, runId };
 }
 
 async function undoBrokenDeployment(env: Env, doFetch: typeof fetch): Promise<WatchdogResult> {
@@ -71,17 +75,23 @@ async function undoBrokenDeployment(env: Env, doFetch: typeof fetch): Promise<Wa
   const target = rollbackTarget(body.result?.deployments?.[0], Date.now(), env.CF_VERSION?.id ?? null);
   if ("skip" in target) return { acted: false, reason: target.skip };
 
-  const response = await doFetch(base, {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(20_000),
-    body: JSON.stringify({
-      strategy: "percentage",
-      versions: [{ version_id: target.to, percentage: 100 }],
-      annotations: { "workers/message": `jb-updater:watchdog:${target.runId}:${target.from}` },
-      code_update_strategy: { mode: "deferred", max_delay: 30 },
-    }),
+  const payload = JSON.stringify({
+    strategy: "percentage",
+    versions: [{ version_id: target.to, percentage: 100 }],
+    annotations: { "workers/message": `jb-updater:watchdog:${target.runId}:${target.from}` },
+    code_update_strategy: { mode: "deferred", max_delay: 30 },
   });
+  let response = await doFetch(base, { method: "POST", headers, signal: AbortSignal.timeout(20_000), body: payload });
+  if (!response.ok) {
+    // Code 10220: secrets changed after the previous version was created. It was
+    // live minutes ago, so returning to it exactly as it was is still right.
+    const text = await response.text().catch(() => "");
+    if (text.includes(`"code":${SECRETS_CHANGED_CODE}`) || text.includes(`"code": ${SECRETS_CHANGED_CODE}`)) {
+      response = await doFetch(`${base}?force=true`, { method: "POST", headers, signal: AbortSignal.timeout(20_000), body: payload });
+    } else {
+      return { acted: false, reason: `Cloudflare refused the rollback (${response.status})` };
+    }
+  }
   await response.body?.cancel();
   if (!response.ok) return { acted: false, reason: `Cloudflare refused the rollback (${response.status})` };
   return { acted: true, reason: `returned to version ${target.to.slice(0, 8)}` };

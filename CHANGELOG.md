@@ -3,6 +3,24 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.1
+
+The first release that can be installed from the dashboard.
+
+### Fixed
+- The release scripts were left out of the repository in 1.1.0 by an ignore rule, so `npm run deploy` failed on a fresh clone and no signed release could be built. 1.1.0 was never published as a release.
+- The update report no longer presents the checks of the restored version as the checks of the failed one; both are listed separately.
+- The JB-Router page showed the number of data migrations as the database schema version.
+- Rolling back after a secret was changed: Cloudflare refuses such a switch unless it is forced. An automatic rollback now forces the return to the version that was live a moment ago; a manual rollback is forced only after the owner accepted that the older secrets come back, and otherwise stops with a clear message and changes nothing.
+
+### Added
+- A test that fails when a script used by the build, deploy or release steps is missing from the repository.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.1.0
 
 Updates can now be installed from the dashboard, with the owner's confirmation, and undone.

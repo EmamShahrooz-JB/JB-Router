@@ -32,4 +32,4 @@ wrangler.local.json
 wrangler.generated.json
 
 # release output
-release/
+/release/

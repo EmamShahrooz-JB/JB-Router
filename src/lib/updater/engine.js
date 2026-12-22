@@ -32,6 +32,7 @@ import {
   listDeployments,
   listVersions,
   parseDeploymentMessage,
+  SECRETS_CHANGED_CODE,
   uploadAssetBucket,
 } from "./cloudflare.js";
 import { checkCompatibility } from "./compat.js";
@@ -487,9 +488,14 @@ async function publish(run, config) {
       versionId: run.to.cfVersionId,
       message: deploymentMessage(run.kind, run.id, run.from.cfVersionId),
       codeUpdateStrategy: run.codeUpdateStrategy || { mode: "deferred", max_delay: 30 },
+      // Only when the owner accepted that the stored version returns with its own older secrets.
+      force: run.kind === "rollback" && run.plan?.mode === "native_revert" && run.plan?.acknowledged === true,
     });
   } catch (error) {
     // The deployment call failed, so the previous version is still live.
+    if (error instanceof CloudflareApiError && error.code === SECRETS_CHANGED_CODE) {
+      return failStep(run, "deploy", new UpdaterError("secrets_changed", "Cloudflare reports that secrets changed after that version was created, so it cannot be made live as it is. Nothing was changed. Start the rollback again to see the options"));
+    }
     return failStep(run, "deploy", error);
   }
   run.deployedAt = new Date().toISOString();
@@ -517,12 +523,16 @@ function isRunning(ref) {
 
 async function undo(run, config, cause) {
   run.rollback = { reason: cause, startedAt: new Date().toISOString(), by: "updater" };
+  const back = { versionId: run.from.cfVersionId, message: deploymentMessage("auto-rollback", run.id, run.to.cfVersionId), codeUpdateStrategy: { mode: "deferred", max_delay: 30 } };
   try {
-    await createDeployment(config, {
-      versionId: run.from.cfVersionId,
-      message: deploymentMessage("auto-rollback", run.id, run.to.cfVersionId),
-      codeUpdateStrategy: { mode: "deferred", max_delay: 30 },
-    });
+    try {
+      await createDeployment(config, back);
+    } catch (error) {
+      if (!(error instanceof CloudflareApiError) || error.code !== SECRETS_CHANGED_CODE) throw error;
+      // Going back to the version that was live minutes ago, exactly as it was, is the point of an automatic rollback.
+      await createDeployment(config, { ...back, force: true });
+      run.rollback.forced = true;
+    }
   } catch (error) {
     run.rollback.error = describeError(error).message;
     return finish(run, "rollback_failed", { error: { step: "health", code: "rollback_failed", message: `${cause}. Returning to the previous version also failed: ${run.rollback.error}. Roll back from the Cloudflare dashboard (Workers → Deployments)` } });

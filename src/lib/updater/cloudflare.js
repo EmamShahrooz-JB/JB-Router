@@ -193,8 +193,16 @@ export async function createVersion(config, { metadata, modules }) {
 }
 
 /** Sends 100% of traffic to one stored version. Used for updates and rollbacks alike. */
-export async function createDeployment(config, { versionId, message, codeUpdateStrategy }) {
+/** Cloudflare refuses to make an older version live when secrets changed after it, unless forced. */
+export const SECRETS_CHANGED_CODE = 10220;
+
+/**
+ * @param {{ versionId: string, message: string, codeUpdateStrategy?: object|null, force?: boolean }} input
+ *   `force` accepts that the version comes back with the secrets it had when it was created.
+ */
+export async function createDeployment(config, { versionId, message, codeUpdateStrategy, force = false }) {
   const { result } = await cfRequest(config, "POST", `${scriptPath(config)}/deployments`, {
+    ...(force ? { query: { force: "true" } } : {}),
     json: {
       strategy: "percentage",
       versions: [{ version_id: versionId, percentage: 100 }],

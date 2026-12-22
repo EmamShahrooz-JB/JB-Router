@@ -524,3 +524,50 @@ describe("bindings and audit hygiene", () => {
     });
   });
 });
+
+describe("Cloudflare's changed-secrets guard (code 10220)", () => {
+  it("forces the automatic rollback, because the previous version was live minutes ago", async () => {
+    publish("v1.2.0", makeRelease({ version: "1.2.0" }));
+    const previous = cf.activeId();
+    const started = await startUpdate({ version: "1.2.0", actor: ACTOR, origin: ORIGIN });
+    await runUpdaterTick();
+    runAs(cf.activeId(), "1.2.0");
+    delete env.INITIAL_PASSWORD;
+    cf.state.requireForceFor = previous;
+    await tickUntil(async () => (await getRun(started.id)).status === "rolling_back");
+    const run = await getRun(started.id);
+    expect(run.status).toBe("rolling_back");
+    expect(run.rollback.forced).toBe(true);
+    expect(cf.activeId()).toBe(previous);
+    expect(cf.state.calls.filter((c) => c.method === "POST" && c.path.endsWith("/deployments")).map((c) => c.query)).toEqual(["", "", "?force=true"]);
+  });
+
+  it("does not force a manual rollback the owner did not acknowledge", async () => {
+    const first = cf.activeId();
+    await onBoot();
+    const second = cf.addVersion();
+    cf.deploy(second.id);
+    runAs(second.id, "1.1.0");
+    await onBoot();
+    cf.state.requireForceFor = first;
+    const started = await startRollback({ versionId: first, actor: ACTOR, origin: ORIGIN });
+    await runUpdaterTick();
+    const run = await getRun(started.id);
+    expect(run.status).toBe("failed");
+    expect(run.report.failure).toMatchObject({ step: "deploy", code: "secrets_changed" });
+    expect(cf.activeId()).toBe(second.id);
+  });
+
+  it("forces an acknowledged rollback to a version with older secrets", async () => {
+    const first = cf.activeId();
+    await onBoot();
+    const afterSecret = cf.addVersion({ triggeredBy: "secret" });
+    cf.deploy(afterSecret.id);
+    runAs(afterSecret.id, "1.1.0");
+    await onBoot();
+    cf.state.requireForceFor = first;
+    await startRollback({ versionId: first, actor: ACTOR, origin: ORIGIN, acknowledge: true });
+    await runUpdaterTick();
+    expect(cf.activeId()).toBe(first);
+  });
+});
