@@ -20,7 +20,7 @@ import {
   INTERNAL_HEADER_PREFIX,
   type Env,
 } from "./env";
-import { applyApiSecurityHeaders, jsonError } from "./http";
+import { applyApiSecurityHeaders, jsonError, arrivedOverPlainHttp, requireHttps } from "./http";
 import { rewriteGatewayPath } from "./rewrites";
 
 export { RouterCore } from "./core";
@@ -86,6 +86,8 @@ async function serveSkill(request: Request, env: Env, url: URL): Promise<Respons
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    // Passwords and API keys must never travel unencrypted.
+    if (arrivedOverPlainHttp(request)) return applyApiSecurityHeaders(requireHttps(request, url));
     const originalPath = url.pathname;
     if (originalPath.startsWith("/skills/")) return serveSkill(request, env, url);
     const target = rewriteGatewayPath(originalPath);

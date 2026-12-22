@@ -26,3 +26,34 @@ export function applyApiSecurityHeaders(response: Response): Response {
   if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+
+/**
+ * True when the client reached Cloudflare over plain HTTP.
+ *
+ * Cloudflare sets `CF-Visitor` at its edge and overwrites anything the client
+ * sends, so the value can be trusted in production. Local `wrangler dev` does
+ * not send the header, which keeps http://localhost working.
+ */
+export function arrivedOverPlainHttp(request: Request): boolean {
+  const visitor = request.headers.get("cf-visitor");
+  if (!visitor) return false;
+  try {
+    return JSON.parse(visitor)?.scheme === "http";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Answer for a plain-HTTP request to the API. Reads are sent to HTTPS. Anything
+ * else is refused: a request that carries a password or an API key should fail
+ * loudly, so the caller fixes the address instead of repeating the mistake.
+ */
+export function requireHttps(request: Request, url: URL): Response {
+  const secure = new URL(url.toString());
+  secure.protocol = "https:";
+  if (request.method === "GET" || request.method === "HEAD") {
+    return new Response(null, { status: 308, headers: { location: secure.toString(), "cache-control": "no-store" } });
+  }
+  return jsonError(403, `HTTPS is required. Use ${secure.origin}`, "https_required");
+}
