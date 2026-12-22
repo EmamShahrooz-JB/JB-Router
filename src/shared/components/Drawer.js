@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useRef } from "react";
 import { cn } from "@/shared/utils/cn";
 import { useDialogBehavior } from "./Modal";
@@ -25,7 +26,7 @@ export default function Drawer({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50">
       {/* Overlay */}
       <div
@@ -72,6 +73,7 @@ export default function Drawer({
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
