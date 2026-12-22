@@ -150,6 +150,24 @@ function buildPerplexityRequest(config, params) {
   };
 }
 
+function buildDesearchRequest(config, { query, offset, token }) {
+  const url = new URL(config.baseUrl);
+  url.searchParams.set("query", query);
+  if (offset != null) {
+    if (!Number.isInteger(offset) || offset < 0 || offset > 100) {
+      throw new Error("Desearch search offset must be an integer between 0 and 100");
+    }
+    url.searchParams.set("start", String(offset));
+  }
+  return {
+    url: url.toString(),
+    init: {
+      method: config.method,
+      headers: { Accept: "application/json", Authorization: token },
+    },
+  };
+}
+
 function buildExaRequest(config, params) {
   const { includes, excludes } = parseDomainFilter(params.domainFilter);
   const body = {
@@ -374,6 +392,29 @@ function buildXquikRequest(config, params) {
   };
 }
 
+function buildTinyfishRequest(config, params) {
+  if (params.searchType && !["web", "news", "research_paper"].includes(params.searchType)) {
+    throw new Error("Unsupported TinyFish search type");
+  }
+  const qp = new URLSearchParams({ query: params.query });
+  if (params.searchType && params.searchType !== "web") qp.set("domain_type", params.searchType);
+  if (params.country) qp.set("location", params.country);
+  if (params.language) qp.set("language", params.language);
+  const { includes, excludes } = parseDomainFilter(params.domainFilter);
+  if (includes.length) qp.set("include_domains", includes.join(","));
+  if (excludes.length) qp.set("exclude_domains", excludes.join(","));
+  if (Number.isInteger(params.offset) && params.offset > 0) {
+    if (params.offset >= 110) throw new Error("TinyFish search offset exceeds available pages");
+    if (params.offset % 10 + params.maxResults > 10) throw new Error("TinyFish search offset and max_results must fit within one page");
+    qp.set("page", String(Math.floor(params.offset / 10)));
+  }
+  return {
+    // Keep API-key endpoint fixed; client baseUrl overrides must not receive the key.
+    url: `${config.baseUrl}?${qp}`,
+    init: { method: "GET", headers: { Accept: "application/json", "X-API-Key": params.token } },
+  };
+}
+
 // ── Ollama Cloud web_search ──────────────────────────────────────────────
 // POST https://ollama.com/api/web_search { query, max_results }
 // Response: { results: [{ title, url, content, published_at? }] }
@@ -427,6 +468,7 @@ function buildGlmSearchRequest(config, params) {
 const BUILDERS = {
   "serper": buildSerperRequest,
   "brave-search": buildBraveRequest,
+  "desearch": buildDesearchRequest,
   "perplexity": buildPerplexityRequest,
   "exa": buildExaRequest,
   "tavily": buildTavilyRequest,
@@ -436,6 +478,7 @@ const BUILDERS = {
   "youcom": buildYouComRequest,
   "searxng": buildSearxngRequest,
   "xquik": buildXquikRequest,
+  "tinyfish": buildTinyfishRequest,
   "ollama-search": buildOllamaSearchRequest,
   "glm": buildGlmSearchRequest,
 };

@@ -1,16 +1,10 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
+import { getSecret } from "@/lib/platform/secrets.js";
 
-const DEFAULT_API_KEY_SECRET = "endpoint-proxy-api-key-secret";
-const API_KEY_SECRET = process.env.API_KEY_SECRET || DEFAULT_API_KEY_SECRET;
-let warnedAboutDefaultSecret = false;
-
-function warnIfDefaultSecret() {
-  if (warnedAboutDefaultSecret || process.env.API_KEY_SECRET) return;
-  warnedAboutDefaultSecret = true;
-  console.warn(
-    "[apiKey] API_KEY_SECRET is not set — the CRC suffix on issued keys is computed with a " +
-    "public default. Set API_KEY_SECRET (or JWT_SECRET) before exposing this instance.",
-  );
+// Per-deployment HMAC key (Cloudflare secret, or generated on first boot).
+// There is intentionally no hard-coded fallback.
+function apiKeySecret() {
+  return getSecret("API_KEY_SECRET");
 }
 
 /**
@@ -18,10 +12,12 @@ function warnIfDefaultSecret() {
  */
 function generateKeyId() {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  // crypto.randomInt, not Math.random: the keyId is embedded in the issued key
-  // and must not be predictable from previously issued keys.
+  // CSPRNG + rejection sampling (no modulo bias).
   let result = "";
-  for (let i = 0; i < 6; i++) result += chars.charAt(crypto.randomInt(chars.length));
+  while (result.length < 6) {
+    const [byte] = crypto.getRandomValues(new Uint8Array(1));
+    if (byte < 252) result += chars.charAt(byte % 36);
+  }
   return result;
 }
 
@@ -29,9 +25,8 @@ function generateKeyId() {
  * Generate CRC (8-char HMAC)
  */
 function generateCrc(machineId, keyId) {
-  warnIfDefaultSecret();
   return crypto
-    .createHmac("sha256", API_KEY_SECRET)
+    .createHmac("sha256", apiKeySecret())
     .update(machineId + keyId)
     .digest("hex")
     .slice(0, 8);
@@ -69,7 +64,7 @@ export function parseApiKey(apiKey) {
     
     // Validate CRC
     const expectedCrc = generateCrc(machineId, keyId);
-    if (crc !== expectedCrc) return null;
+    if (crc.length !== expectedCrc.length || !crypto.timingSafeEqual(Buffer.from(crc), Buffer.from(expectedCrc))) return null;
     
     return { machineId, keyId, isNewFormat: true };
   }

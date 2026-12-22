@@ -1,93 +1,64 @@
-// Check if running in Node.js environment (has fs module)
-const isNode = typeof process !== "undefined" && process.versions?.node && typeof window === "undefined";
+// Request-stage debug logging — Cloudflare Workers edition.
+//
+// The desktop engine writes one folder of JSON files per request. A Worker has
+// no disk, so when ENABLE_REQUEST_LOGS=true each translation stage is emitted
+// as ONE structured console line instead; Workers Logs / `wrangler tail` index
+// them and they can be filtered by `session`.
+//
+// Credentials are ALWAYS masked and bodies are size-capped: these lines leave
+// the isolate, so they must never carry a usable secret.
 
-// Check if logging is enabled via environment variable (default: false)
-const LOGGING_ENABLED = typeof process !== "undefined" && process.env?.ENABLE_REQUEST_LOGS === 'true';
+const MAX_BODY_CHARS = 8000;
+const SENSITIVE_HEADER = /authorization|api-key|apikey|cookie|token|secret|password|session|credential/i;
+const SENSITIVE_FIELD = /^(access_?token|refresh_?token|id_?token|api_?key|apikey|authorization|password|secret|client_secret|cookie)$/i;
 
-let fs = null;
-let path = null;
-let LOGS_DIR = null;
-
-// Lazy load Node.js modules (avoid top-level await)
-async function ensureNodeModules() {
-  if (!isNode || !LOGGING_ENABLED || fs) return;
-  try {
-    fs = await import("fs");
-    path = await import("path");
-    LOGS_DIR = path.join(typeof process !== "undefined" && process.cwd ? process.cwd() : ".", "logs");
-  } catch {
-    // Running in non-Node environment (Worker, Browser, etc.)
-  }
+function isLoggingEnabled() {
+  const fromRuntime = globalThis.__JB_ROUTER_RUNTIME__?.env?.ENABLE_REQUEST_LOGS;
+  const value = fromRuntime ?? (typeof process !== "undefined" ? process.env?.ENABLE_REQUEST_LOGS : undefined);
+  return String(value || "").toLowerCase() === "true";
 }
 
-// Format timestamp for folder name: 20251228_143045_123
-function formatTimestamp(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const y = date.getFullYear();
-  const m = pad(date.getMonth() + 1);
-  const d = pad(date.getDate());
-  const h = pad(date.getHours());
-  const min = pad(date.getMinutes());
-  const s = pad(date.getSeconds());
-  const ms = String(date.getMilliseconds()).padStart(3, "0");
-  return `${y}${m}${d}_${h}${min}${s}_${ms}`;
+function maskValue(value) {
+  const text = String(value ?? "");
+  if (text.length <= 12) return "***";
+  return `${text.slice(0, 6)}…${text.slice(-4)} (${text.length} chars)`;
 }
 
-// Create log session folder: {sourceFormat}_{targetFormat}_{model}_{timestamp}
-async function createLogSession(sourceFormat, targetFormat, model) {
-  await ensureNodeModules();
-  if (!fs || !LOGS_DIR) return null;
-  
-  try {
-    if (!fs.existsSync(LOGS_DIR)) {
-      fs.mkdirSync(LOGS_DIR, { recursive: true });
-    }
-    
-    const timestamp = formatTimestamp();
-    const safeModel = (model || "unknown").replace(/[/:]/g, "-");
-    const folderName = `${sourceFormat}_${targetFormat}_${safeModel}_${timestamp}`;
-    const sessionPath = path.join(LOGS_DIR, folderName);
-    
-    fs.mkdirSync(sessionPath, { recursive: true });
-    
-    return sessionPath;
-  } catch (err) {
-    console.log("[LOG] Failed to create log session:", err.message);
-    return null;
-  }
-}
-
-// Write JSON file
-function writeJsonFile(sessionPath, filename, data) {
-  if (!fs || !sessionPath) return;
-  
-  try {
-    const filePath = path.join(sessionPath, filename);
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.log(`[LOG] Failed to write ${filename}:`, err.message);
-  }
-}
-
-// Mask sensitive data in headers (DISABLED - keep full token for testing)
 function maskSensitiveHeaders(headers) {
   if (!headers) return {};
-  return { ...headers };
-  
-  // Old masking code (disabled):
-  // const masked = { ...headers };
-  // const sensitiveKeys = ["authorization", "x-api-key", "cookie", "token"];
-  // 
-  // for (const key of Object.keys(masked)) {
-  //   const lowerKey = key.toLowerCase();
-  //   if (sensitiveKeys.some(sk => lowerKey.includes(sk))) {
-  //     const value = masked[key];
-  //     if (value && value.length > 20) {
-  //       masked[key] = value.slice(0, 10) + "..." + value.slice(-5);
-  //     }
-  //   }
-  // }
-  // return masked;
+  const source = typeof headers.entries === "function" ? Object.fromEntries(headers.entries()) : headers;
+  const masked = {};
+  for (const [key, value] of Object.entries(source)) {
+    masked[key] = SENSITIVE_HEADER.test(key) ? maskValue(value) : value;
+  }
+  return masked;
+}
+
+function redactBody(value, depth = 0) {
+  if (value === null || typeof value !== "object" || depth > 6) return value;
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => redactBody(item, depth + 1));
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = SENSITIVE_FIELD.test(key) && typeof item === "string" ? maskValue(item) : redactBody(item, depth + 1);
+  }
+  return out;
+}
+
+function serializeBody(body) {
+  if (body === undefined || body === null) return null;
+  let text;
+  try {
+    text = typeof body === "string" ? body : JSON.stringify(redactBody(body));
+  } catch {
+    text = "[unserializable body]";
+  }
+  return text.length > MAX_BODY_CHARS ? `${text.slice(0, MAX_BODY_CHARS)}… [truncated ${text.length - MAX_BODY_CHARS} chars]` : text;
+}
+
+function emit(session, stage, payload) {
+  try {
+    console.log(JSON.stringify({ tag: "request-log", session, stage, at: new Date().toISOString(), ...payload }));
+  } catch {}
 }
 
 // No-op logger when logging is disabled
@@ -103,158 +74,85 @@ function createNoOpLogger() {
     appendOpenAIChunk() {},
     logConvertedResponse() {},
     appendConvertedChunk() {},
-    logError() {}
+    logError() {},
   };
 }
 
+function safeUrl(url) {
+  try {
+    const parsed = new URL(String(url));
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_HEADER.test(key) || key.toLowerCase() === "key") parsed.searchParams.set(key, "***");
+    }
+    return parsed.toString();
+  } catch {
+    return "[invalid url]";
+  }
+}
+
 /**
- * Create a new log session and return logger functions
+ * Create a log session and return logger functions.
  * @param {string} sourceFormat - Source format from client (claude, openai, etc.)
- * @param {string} targetFormat - Target format to provider (antigravity, gemini-cli, etc.)
+ * @param {string} targetFormat - Target format to provider
  * @param {string} model - Model name
- * @returns {Promise<object>} Promise that resolves to logger object with methods to log each stage
  */
 export async function createRequestLogger(sourceFormat, targetFormat, model) {
-  // Return no-op logger if logging is disabled
-  if (!LOGGING_ENABLED) {
-    return createNoOpLogger();
-  }
-  
-  // Wait for session to be created before returning logger
-  const sessionPath = await createLogSession(sourceFormat, targetFormat, model);
-  
+  if (!isLoggingEnabled()) return createNoOpLogger();
+
+  const session = `${sourceFormat}_${targetFormat}_${String(model || "unknown").replace(/[^\w.-]+/g, "-")}_${crypto.randomUUID().slice(0, 8)}`;
+  // Streaming chunks are summarised (count + bytes), not logged one by one.
+  const streams = { provider: { chunks: 0, chars: 0 }, openai: { chunks: 0, chars: 0 }, client: { chunks: 0, chars: 0 } };
+  const count = (name, chunk) => {
+    streams[name].chunks += 1;
+    streams[name].chars += typeof chunk === "string" ? chunk.length : chunk?.byteLength || 0;
+  };
+
   return {
-    get sessionPath() { return sessionPath; },
-    
-    // 1. Log client raw request (before any conversion)
+    get sessionPath() {
+      return session;
+    },
     logClientRawRequest(endpoint, body, headers = {}) {
-      writeJsonFile(sessionPath, "1_req_client.json", {
-        timestamp: new Date().toISOString(),
-        endpoint,
-        headers: maskSensitiveHeaders(headers),
-        body
-      });
+      emit(session, "1_req_client", { endpoint, headers: maskSensitiveHeaders(headers), body: serializeBody(body) });
     },
-    
-    // 2. Log raw request from client (after initial conversion like responsesApi)
     logRawRequest(body, headers = {}) {
-      writeJsonFile(sessionPath, "2_req_source.json", {
-        timestamp: new Date().toISOString(),
-        headers: maskSensitiveHeaders(headers),
-        body
-      });
+      emit(session, "2_req_source", { headers: maskSensitiveHeaders(headers), body: serializeBody(body) });
     },
-    
-    // 3. Log OpenAI intermediate format (source → openai)
     logOpenAIRequest(body) {
-      writeJsonFile(sessionPath, "3_req_openai.json", {
-        timestamp: new Date().toISOString(),
-        body
-      });
+      emit(session, "3_req_openai", { body: serializeBody(body) });
     },
-    
-    // 4. Log target format request (openai → target)
     logTargetRequest(url, headers, body) {
-      writeJsonFile(sessionPath, "4_req_target.json", {
-        timestamp: new Date().toISOString(),
-        url,
-        headers: maskSensitiveHeaders(headers),
-        body
-      });
+      emit(session, "4_req_target", { url: safeUrl(url), headers: maskSensitiveHeaders(headers), body: serializeBody(body) });
     },
-    
-    // 5. Log provider response (for non-streaming or error)
     logProviderResponse(status, statusText, headers, body) {
-      const filename = "5_res_provider.json";
-      writeJsonFile(sessionPath, filename, {
-        timestamp: new Date().toISOString(),
-        status,
-        statusText,
-        headers: headers ? (typeof headers.entries === "function" ? Object.fromEntries(headers.entries()) : headers) : {},
-        body
-      });
+      emit(session, "5_res_provider", { status, statusText, headers: maskSensitiveHeaders(headers), body: serializeBody(body) });
     },
-    
-    // 5. Append streaming chunk to provider response
     appendProviderChunk(chunk) {
-      if (!fs || !sessionPath) return;
-      try {
-        const filePath = path.join(sessionPath, "5_res_provider.txt");
-        fs.appendFileSync(filePath, chunk);
-      } catch (err) {
-        // Ignore append errors
-      }
+      count("provider", chunk);
     },
-    
-    // 6. Append OpenAI intermediate chunks (target → openai)
     appendOpenAIChunk(chunk) {
-      if (!fs || !sessionPath) return;
-      try {
-        const filePath = path.join(sessionPath, "6_res_openai.txt");
-        fs.appendFileSync(filePath, chunk);
-      } catch (err) {
-        // Ignore append errors
-      }
+      count("openai", chunk);
     },
-    
-    // 7. Log converted response to client (for non-streaming)
     logConvertedResponse(body) {
-      writeJsonFile(sessionPath, "7_res_client.json", {
-        timestamp: new Date().toISOString(),
-        body
-      });
+      emit(session, "7_res_client", { body: serializeBody(body), streams });
     },
-    
-    // 7. Append streaming chunk to converted response
     appendConvertedChunk(chunk) {
-      if (!fs || !sessionPath) return;
-      try {
-        const filePath = path.join(sessionPath, "7_res_client.txt");
-        fs.appendFileSync(filePath, chunk);
-      } catch (err) {
-        // Ignore append errors
-      }
+      count("client", chunk);
     },
-    
-    // 6. Log error
     logError(error, requestBody = null) {
-      writeJsonFile(sessionPath, "6_error.json", {
-        timestamp: new Date().toISOString(),
-        error: error?.message || String(error),
-        stack: error?.stack,
-        requestBody
-      });
-    }
+      emit(session, "6_error", { error: error?.message || String(error), body: serializeBody(requestBody), streams });
+    },
   };
 }
 
 // Legacy functions for backward compatibility
 export function logRequest() {}
 export function logResponse() {}
-export function logError(provider, { error, url, model, requestBody }) {
-  if (!fs || !LOGS_DIR) return;
-  
-  try {
-    if (!fs.existsSync(LOGS_DIR)) {
-      fs.mkdirSync(LOGS_DIR, { recursive: true });
-    }
-    
-    const date = new Date().toISOString().split("T")[0];
-    const logPath = path.join(LOGS_DIR, `${provider}-${date}.log`);
-    
-    const logEntry = {
-      timestamp: new Date().toISOString(),
-      type: "error",
-      provider,
-      model,
-      url,
-      error: error?.message || String(error),
-      stack: error?.stack,
-      requestBody
-    };
-    
-    fs.appendFileSync(logPath, JSON.stringify(logEntry) + "\n");
-  } catch (err) {
-    console.log("[LOG] Failed to write error log:", err.message);
-  }
+export function logError(provider, { error, url, model } = {}) {
+  if (!isLoggingEnabled()) return;
+  emit(`provider-error_${provider}`, "provider_error", {
+    provider,
+    model,
+    url: url ? safeUrl(url) : null,
+    error: error?.message || String(error),
+  });
 }

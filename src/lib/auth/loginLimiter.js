@@ -1,29 +1,69 @@
-// In-memory progressive lockout for dashboard login. Resets on process restart.
-import { hasTrustedPeerHeaders } from "./trustedPeer.js";
+/**
+ * Progressive lockout for dashboard logins.
+ *
+ * State is persisted in the RouterCore SQLite database, so an attacker cannot
+ * reset their bucket by waiting for the Durable Object to be evicted. The
+ * client address comes from Cloudflare (`CF-Connecting-IP`, forwarded by the
+ * edge Worker in a header clients cannot set).
+ */
+import { getAdapterSync } from "@/lib/db/driver.js";
 
+const SCOPE = "loginLimiter";
 const MAX_FAILS_BEFORE_LOCK = 5;
 const LOCK_STEPS_MS = [30_000, 120_000, 600_000, 1_800_000]; // 30s, 2m, 10m, 30m
-// Requests whose real peer address is unknown (no custom-server, bare `next
-// start`, Workers) all share one bucket. Without a cap, five wrong guesses from
-// anywhere would lock out every user of the instance for half an hour — so that
-// shared bucket gets a short, fixed lock instead of the escalating schedule.
-const UNKNOWN_BUCKET = "unknown";
-const UNKNOWN_BUCKET_LOCK_MS = 60_000;
 const FAIL_WINDOW_MS = 60 * 60 * 1000; // 1h since last fail → auto reset
+const MAX_TRACKED_CLIENTS = 5000;
 
-const attempts = new Map(); // ip → { fails, lockUntil, lockLevel, lastFailAt }
+function now() {
+  return Date.now();
+}
 
-function now() { return Date.now(); }
+function load(ip) {
+  const row = getAdapterSync().get(`SELECT value FROM kv WHERE scope = ? AND key = ?`, [SCOPE, ip]);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value);
+  } catch {
+    return null;
+  }
+}
+
+function save(ip, entry) {
+  getAdapterSync().run(
+    `INSERT INTO kv(scope, key, value) VALUES(?, ?, ?) ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`,
+    [SCOPE, ip, JSON.stringify(entry)],
+  );
+}
+
+function remove(ip) {
+  getAdapterSync().run(`DELETE FROM kv WHERE scope = ? AND key = ?`, [SCOPE, ip]);
+}
 
 function getEntry(ip) {
-  const e = attempts.get(ip);
+  const e = load(ip);
   if (!e) return null;
-  // Auto reset if window expired and not currently locked
   if (e.lastFailAt && now() - e.lastFailAt > FAIL_WINDOW_MS && (!e.lockUntil || now() >= e.lockUntil)) {
-    attempts.delete(ip);
+    remove(ip);
     return null;
   }
   return e;
+}
+
+/** Keeps the table bounded under a distributed brute-force attempt. */
+function pruneIfNeeded() {
+  const db = getAdapterSync();
+  const count = db.get(`SELECT COUNT(*) AS c FROM kv WHERE scope = ?`, [SCOPE])?.c ?? 0;
+  if (count <= MAX_TRACKED_CLIENTS) return;
+  const cutoff = now() - FAIL_WINDOW_MS;
+  for (const row of db.all(`SELECT key, value FROM kv WHERE scope = ?`, [SCOPE])) {
+    let lastFailAt = 0;
+    try {
+      lastFailAt = JSON.parse(row.value).lastFailAt || 0;
+    } catch {
+      /* drop corrupted */
+    }
+    if (lastFailAt < cutoff) db.run(`DELETE FROM kv WHERE scope = ? AND key = ?`, [SCOPE, row.key]);
+  }
 }
 
 export function checkLock(ip) {
@@ -39,34 +79,22 @@ export function recordFail(ip) {
   e.fails += 1;
   e.lastFailAt = now();
   if (e.fails >= MAX_FAILS_BEFORE_LOCK) {
-    const step = ip === UNKNOWN_BUCKET
-      ? UNKNOWN_BUCKET_LOCK_MS
-      : LOCK_STEPS_MS[Math.min(e.lockLevel, LOCK_STEPS_MS.length - 1)];
+    const step = LOCK_STEPS_MS[Math.min(e.lockLevel, LOCK_STEPS_MS.length - 1)];
     e.lockUntil = now() + step;
     e.lockLevel += 1;
     e.fails = 0;
   }
-  attempts.set(ip, e);
+  save(ip, e);
+  pruneIfNeeded();
   return { remainingBeforeLock: Math.max(0, MAX_FAILS_BEFORE_LOCK - e.fails) };
 }
 
 export function recordSuccess(ip) {
-  attempts.delete(ip);
+  remove(ip);
 }
 
 export function getClientIp(request) {
-  // Trusted only when custom-server.js proves it stamped the header from the TCP socket;
-  // otherwise a client could rotate the value to escape its own lockout bucket.
-  if (hasTrustedPeerHeaders(request)) {
-    const realIp = request.headers.get("x-jb-router-real-ip");
-    if (realIp) return realIp;
-  }
-  // Behind a trusted reverse proxy that overwrites XFF with the real client IP.
-  if (process.env.TRUST_PROXY === "true") {
-    const xff = request.headers.get("x-forwarded-for");
-    if (xff) return xff.split(",")[0].trim();
-  }
-  // Direct exposure without custom-server: single bucket so spoofed XFF
-  // rotation cannot escape the limiter.
-  return "unknown";
+  // Stamped by the edge Worker from CF-Connecting-IP; client-supplied x-jb-*
+  // headers are stripped before the request reaches RouterCore.
+  return request.headers.get("x-jb-client-ip") || "unknown";
 }

@@ -7,16 +7,33 @@ import {
 } from "../services/oauthCredentialManager.js";
 import { normalizeResponsesInput } from "../translator/formats/responsesApi.js";
 import { fetchImageAsBase64 } from "../translator/concerns/image.js";
-import { getModelUpstreamId } from "../config/providerModels.js";
+import { getModelUpstreamId, getProviderModels } from "../config/providerModels.js";
 import { getThinkingLevels } from "../providers/thinkingLevels.js";
 import { DEFAULT_RETRY_CONFIG, HTTP_STATUS, resolveRetryEntry } from "../config/runtimeConfig.js";
 import { dbg } from "../utils/debugLog.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { stripCodexUnsupportedPatterns } from "../utils/codexToolSchema.js";
+import { readResponsesJsonChunk, ResponsesJsonIdleTimeoutError } from "../utils/responsesJsonIdleTimeout.js";
+import { errorResponse } from "../utils/error.js";
 
 // SSE error patterns inside 200-OK bodies. Some retry same account first; capacity rotates accounts.
 const CODEX_SSE_RETRY_PATTERNS = ["server_is_overloaded", "service_unavailable_error"];
 const CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS = ["selected model is at capacity", "model_at_capacity"];
+// Handshake events carry no generated output. Holding them keeps the downstream response
+// uncommitted so an overload rejection inside the 200 stream can fail over to another account.
+// Codex sends `response.metadata` (moderation metadata) between response.in_progress and an
+// in-stream server_is_overloaded error; treating it as output committed an empty 200.
+const CODEX_SSE_HANDSHAKE_EVENT_TYPES = new Set([
+  "response.created", "response.in_progress", "response.metadata", "codex.rate_limits", "codex.response.metadata",
+]);
+const CODEX_SSE_BOOTSTRAP_MAX_EVENTS = 16;
+// While a request waits in Codex's queue it sends `: keep-alive` comments (about every 6s) and
+// `keepalive` data events. These heartbeats carry no output and do not count toward
+// CODEX_SSE_BOOTSTRAP_MAX_EVENTS: counting them released the stream after a ~79s wait, before the
+// overload arrived. The hold is bounded by time instead, kept below the 5-minute request timeout
+// some clients use. Past either limit the stream is released untouched.
+const CODEX_SSE_HEARTBEAT_EVENT_TYPES = new Set(["keepalive"]);
+const CODEX_SSE_BOOTSTRAP_MAX_WAIT_MS = 4 * 60 * 1000;
 const CODEX_SSE_USER_OUTPUT_PATTERNS = [
   "event: response.output_text.delta",
   "event: response.function_call_arguments.delta",
@@ -25,6 +42,10 @@ const CODEX_SSE_USER_OUTPUT_PATTERNS = [
 ];
 const CODEX_SSE_PEEK_BYTES = 256 * 1024;
 const CODEX_MODEL_CAPACITY_MESSAGE = "Selected model is at capacity. Please try a different model.";
+function isCodexResponsesLiteModel(model) {
+  const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
+  return getProviderModels("cx").some((entry) => entry.id === baseId && entry.responsesLite === true);
+}
 
 // Server-generated item id prefixes that Codex /responses cannot resolve when store=false
 const SERVER_ID_PATTERN = /^(rs|fc|resp|msg)_/;
@@ -43,7 +64,7 @@ const CODEX_PASSTHROUGH_TOOL_TYPES = new Set(["custom"]);
 const RESPONSES_API_ALLOWLIST = new Set([
   "model", "input", "instructions", "tools", "tool_choice", "stream", "store",
   "reasoning", "service_tier", "include", "prompt_cache_key", "client_metadata",
-  "text"
+  "text", "parallel_tool_calls"
 ]);
 
 // Convert role=system → role=developer in body.input (keeps content in cacheable prefix)
@@ -57,13 +78,14 @@ function convertSystemToDeveloperRole(body) {
 }
 
 // Strip server-generated item IDs (rs_/fc_/resp_/msg_) from input — avoids 404 with store=false
-function stripStoredItemReferences(body) {
+function stripStoredItemReferences(body, preserveLitePrefix = false) {
   if (!Array.isArray(body.input)) return;
   body.input = body.input.filter((item) => {
     if (typeof item === "string" && SERVER_ID_PATTERN.test(item)) return false;
     if (item && typeof item === "object" && !Array.isArray(item)) {
       if (item.type === "item_reference") return false;
-      if (typeof item.id === "string" && SERVER_ID_PATTERN.test(item.id)) delete item.id;
+      if (typeof item.id === "string" && SERVER_ID_PATTERN.test(item.id)
+        && !(preserveLitePrefix && item.role === "developer" && item.id.startsWith("msg_"))) delete item.id;
     }
     return true;
   });
@@ -73,8 +95,7 @@ function stripStoredItemReferences(body) {
 function normalizeCodexTools(body) {
   if (!Array.isArray(body.tools)) return;
   const validNames = new Set();
-  // Codex's schema validator has no Unicode property escapes; a `pattern`
-  // carrying `\p{...}` 400s the whole request on every account (#3922).
+  // Unsupported schema constraints cause a 400 on every Codex account (#3922, #6040).
   const patternStats = { removed: 0 };
   body.tools = body.tools.filter((tool) => {
     if (!tool || typeof tool !== "object" || Array.isArray(tool)) return false;
@@ -104,16 +125,18 @@ function normalizeCodexTools(body) {
     const parameters = (tool.parameters && typeof tool.parameters === "object" && !Array.isArray(tool.parameters))
       ? tool.parameters
       : (fn?.parameters && typeof fn.parameters === "object" && !Array.isArray(fn.parameters) ? fn.parameters : { type: "object", properties: {} });
+    const strict = typeof tool.strict === "boolean" ? tool.strict : fn?.strict;
     for (const k of Object.keys(tool)) delete tool[k];
     tool.type = "function";
     tool.name = name.slice(0, 128);
     if (description) tool.description = description;
     tool.parameters = stripCodexUnsupportedPatterns(parameters, patternStats);
+    if (typeof strict === "boolean") tool.strict = strict;
     validNames.add(name);
     return true;
   });
   if (patternStats.removed > 0) {
-    dbg("CODEX", `stripped ${patternStats.removed} unsupported tool schema pattern(s)`);
+    dbg("CODEX", `stripped ${patternStats.removed} unsupported tool schema constraint(s)`);
   }
   // Drop tool_choice if it references an unknown function name
   if (body.tool_choice && typeof body.tool_choice === "object" && !Array.isArray(body.tool_choice)) {
@@ -138,6 +161,7 @@ function resolveCacheSessionId(body, credentials) {
 function normalizeReasoningEffort(model, value) {
   const supportedLevels = getThinkingLevels("codex", model);
   if (supportedLevels?.includes(value)) return value;
+  if (isCodexResponsesLiteModel(model) && (value === "none" || value === "minimal")) return "low";
   if (value === "ultra" && supportedLevels?.includes("max")) return "max";
   if (value === "max" || value === "ultra") return "xhigh";
   return value;
@@ -182,6 +206,66 @@ function extractSseErrorMessage(text, fallback) {
   return fallback || CODEX_MODEL_CAPACITY_MESSAGE;
 }
 
+// Split decoded SSE text into complete frames, carrying the unfinished tail into `state.pending`.
+// A trailing CR is held back so a CRLF pair split across chunks is not mistaken for a boundary.
+function splitSseFrames(state, decoded) {
+  state.pending += decoded;
+  const tailCr = state.pending.endsWith("\r") ? "\r" : "";
+  const body = tailCr ? state.pending.slice(0, -1) : state.pending;
+  const parts = body.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n\n");
+  state.pending = parts.pop() + tailCr;
+  return parts;
+}
+
+function extractCodexBootstrapErrorBody(payload, eventType) {
+  if (!payload || typeof payload !== "object") return null;
+  if (eventType === "response.failed") return payload.response?.error || payload.error || null;
+  return payload.error || (payload.type === "error" ? payload : null);
+}
+
+// Returns the matched overload pattern, or null when the error is request-scoped.
+function codexOverloadPattern(errorBody) {
+  const values = typeof errorBody === "string"
+    ? [errorBody]
+    : [errorBody?.type, errorBody?.code, errorBody?.message];
+  const text = values.filter(Boolean).join(" ").toLowerCase();
+  if (!text) return null;
+  const type = String(errorBody?.type || "").toLowerCase();
+  const code = String(errorBody?.code || "").toLowerCase();
+  if (type === "service_unavailable_error" || code === "server_is_overloaded") return code || type;
+  if (type === "rate_limit_error" || code === "rate_limit_exceeded") return code || type;
+  return CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS.find((pattern) => text.includes(pattern))
+    || CODEX_SSE_RETRY_PATTERNS.find((pattern) => text.includes(pattern))
+    || null;
+}
+
+// Classify a buffered frame: comment (no data yet), heartbeat (queue keepalive event),
+// handshake (no generated output), overload (rotate account), terminal (non-overload failure,
+// forwarded in-stream), or output (commit the stream).
+function classifyCodexBootstrapFrame(frame) {
+  const lines = frame.split("\n");
+  const dataLines = lines.filter((line) => line.startsWith("data:"));
+  if (dataLines.length === 0) return { kind: "comment" }; // comments/keepalives carry no output
+  const data = dataLines.map((line) => line.slice(5).trimStart()).join("\n");
+  if (!data.trim()) return { kind: "comment" };
+  let payload;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return { kind: "output" }; // Forward non-JSON data to the normal stream handler.
+  }
+  const eventType = lines.find((line) => line.startsWith("event:"))?.slice(6).trim() || payload?.type || "";
+  const errorBody = extractCodexBootstrapErrorBody(payload, eventType);
+  if (errorBody || eventType === "error" || eventType === "response.failed") {
+    const matched = codexOverloadPattern(errorBody);
+    if (matched) return { kind: "overload", matched, message: extractSseErrorMessage(frame, matched) };
+    return { kind: "terminal" };
+  }
+  if (CODEX_SSE_HEARTBEAT_EVENT_TYPES.has(eventType)) return { kind: "heartbeat" };
+  if (CODEX_SSE_HANDSHAKE_EVENT_TYPES.has(eventType)) return { kind: "handshake" };
+  return { kind: "output" };
+}
+
 function codexSseErrorResponse(status, message) {
   return new Response(JSON.stringify({
     error: {
@@ -209,8 +293,11 @@ export class CodexExecutor extends BaseExecutor {
    * Override headers to add codex-specific identity headers.
    * transformRequest runs BEFORE buildHeaders, sets this._currentSessionId.
    */
-  buildHeaders(credentials, stream = true) {
+  buildHeaders(credentials, stream = true, _url = null, model = null, body = null) {
     const headers = super.buildHeaders(credentials, stream);
+    if (isCodexResponsesLiteModel(model && getModelUpstreamId("cx", model)) && !body?.tools?.some?.(tool => tool?.type === "web_search")) {
+      headers["x-openai-internal-codex-responses-lite"] = "true";
+    }
     headers["session_id"] = this._currentSessionId || credentials?.connectionId || "default";
     // Identify client type to Codex backend (matches official codex CLI)
     if (!headers["originator"]) headers["originator"] = "codex_cli_rs";
@@ -281,10 +368,20 @@ export class CodexExecutor extends BaseExecutor {
     // Reuses 503 retry config — same semantic: upstream temporarily unavailable
     const retryConfig = { ...DEFAULT_RETRY_CONFIG, ...this.config.retry };
     const { attempts, delayMs } = resolveRetryEntry(retryConfig[503]);
+    // The handshake is always held so an in-stream overload is seen before the stream commits.
+    // With several accounts it fails over at once. With one eligible account (often the last one
+    // left after the others failed over on the same overload) it is retried on that account below:
+    // forwarding it in-stream reached clients as an empty 200.
+    const accountCount = args.credentials?.availableAccountCount;
+    const singleAccount = accountCount != null && Number(accountCount) <= 1;
     let attempt = 0;
     while (true) {
       const result = await super.execute(args);
-      const peek = await this._peekSseTransientError(result.response);
+      const peek = await this._peekSseTransientError(result.response, args.clientRequestedStreaming === false);
+      if (peek.timeoutError) {
+        result.response = errorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);
+        return result;
+      }
       if (!peek.matched) {
         // Replace body with re-assembled stream (prefix bytes already read + rest)
         if (peek.replacementBody) {
@@ -294,6 +391,11 @@ export class CodexExecutor extends BaseExecutor {
             headers: result.response.headers,
           });
         }
+        return result;
+      }
+      if (peek.startupOverload && !singleAccount) {
+        args.log?.warn?.("RETRY", `CODEX | SSE startup overload "${peek.message}" → account failover`);
+        result.response = codexSseErrorResponse(HTTP_STATUS.SERVICE_UNAVAILABLE, peek.message || CODEX_MODEL_CAPACITY_MESSAGE);
         return result;
       }
       if (peek.accountFallback) {
@@ -314,22 +416,75 @@ export class CodexExecutor extends BaseExecutor {
   }
 
   // Peek first N bytes of SSE body to detect upstream transient errors.
-  // Returns { matched: string|null, message: string|null, accountFallback: boolean, replacementBody: ReadableStream|null }.
+  // Returns the peek result, or { timeoutError } if a buffered JSON request stalls.
   // Caller must use replacementBody when no error matched (original body has been read).
-  async _peekSseTransientError(response) {
-    if (!response || !response.ok || !response.body) return { matched: null, message: null, accountFallback: false, replacementBody: null };
+  async _peekSseTransientError(response, buffersJson = false) {
+    if (!response || !response.ok || !response.body) return { matched: null, message: null, accountFallback: false, startupOverload: false, replacementBody: null };
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     const chunks = [];
+    const contentType = response.headers?.get?.("content-type") || "";
+    // Codex always streams Responses SSE; only a JSON body (e.g. /responses/compact) skips bootstrap.
+    const isSse = !contentType || contentType.includes("text/event-stream");
+    const bootstrapState = { pending: "" };
     let text = "";
+    let bufferedHandshakes = 0;
+    const holdStartedAt = Date.now();
     let matched = null;
+    let message = null;
     let accountFallback = false;
+    let startupOverload = false;
     try {
       while (text.length < CODEX_SSE_PEEK_BYTES) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        const { done, value } = await (isSse && buffersJson ? readResponsesJsonChunk(reader) : reader.read());
+        if (done) {
+          if (isSse) {
+            const tail = bootstrapState.pending + decoder.decode();
+            const classified = tail.trim() ? classifyCodexBootstrapFrame(tail) : null;
+            if (classified?.kind === "overload") {
+              matched = classified.matched;
+              message = classified.message;
+              startupOverload = true;
+              accountFallback = CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS.includes(matched);
+            }
+          }
+          break;
+        }
         chunks.push(value);
-        text += decoder.decode(value, { stream: true });
+        const decoded = decoder.decode(value, { stream: true });
+        text += decoded;
+        if (isSse) {
+          let release = false;
+          for (const frame of splitSseFrames(bootstrapState, decoded)) {
+            if (!frame.trim()) continue;
+            const classified = classifyCodexBootstrapFrame(frame);
+            if (classified.kind === "overload") {
+              matched = classified.matched;
+              message = classified.message;
+              startupOverload = true;
+              accountFallback = CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS.includes(matched);
+              release = true;
+              break;
+            }
+            if (classified.kind === "comment" || classified.kind === "heartbeat" || classified.kind === "handshake") {
+              // Bound the uncommitted window; past either limit the stream is released untouched.
+              // Queue heartbeats only count against the time limit.
+              if (classified.kind === "handshake" && ++bufferedHandshakes > CODEX_SSE_BOOTSTRAP_MAX_EVENTS) {
+                release = true;
+                break;
+              }
+              if (Date.now() - holdStartedAt > CODEX_SSE_BOOTSTRAP_MAX_WAIT_MS) {
+                release = true;
+                break;
+              }
+              continue;
+            }
+            release = true; // first output or a non-overload terminal failure
+            break;
+          }
+          if (release) break;
+          continue;
+        }
         const lowerText = text.toLowerCase();
         const accountHit = CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS.find(p => lowerText.includes(p));
         if (accountHit) { matched = accountHit; accountFallback = true; break; }
@@ -338,13 +493,17 @@ export class CodexExecutor extends BaseExecutor {
         if (CODEX_SSE_USER_OUTPUT_PATTERNS.some(p => lowerText.includes(p))) break;
       }
     } catch (e) {
+      if (e instanceof ResponsesJsonIdleTimeoutError) {
+        reader.releaseLock();
+        return { timeoutError: e };
+      }
       dbg("CODEX", `peek read error: ${e.message}`);
     }
 
     if (matched) {
       try { await reader.cancel(); } catch { /* noop */ }
       try { reader.releaseLock(); } catch { /* noop */ }
-      return { matched, message: extractSseErrorMessage(text, matched), accountFallback, replacementBody: null };
+      return { matched, message: message || extractSseErrorMessage(text, matched), accountFallback, startupOverload, replacementBody: null };
     }
 
     reader.releaseLock();
@@ -365,10 +524,10 @@ export class CodexExecutor extends BaseExecutor {
         } catch (e) { controller.error(e); }
       },
       cancel(reason) {
-        try { upstreamReader?.cancel(reason); } catch { /* noop */ }
+        return upstreamReader?.cancel(reason);
       },
     });
-    return { matched: null, message: null, accountFallback: false, replacementBody };
+    return { matched: null, message: null, accountFallback: false, startupOverload: false, replacementBody };
   }
 
   // Parse Codex usage_limit_reached to extract precise resetsAtMs; fallback to default otherwise
@@ -408,6 +567,34 @@ export class CodexExecutor extends BaseExecutor {
     // Convert string input to array format (Codex API requires input as array)
     const normalized = normalizeResponsesInput(body.input);
     if (normalized) body.input = normalized;
+    const upstreamModel = getModelUpstreamId("cx", body.model || model);
+    // Register hosted search before choosing transport; Lite cannot execute it.
+    const autoWebSearch = body._autoCodexWebSearch === true;
+    delete body._autoCodexWebSearch;
+    if (autoWebSearch && !body.tools?.some?.(tool => tool?.type === "web_search")) {
+      body.tools = [...(Array.isArray(body.tools) ? body.tools : []), { type: "web_search" }];
+    }
+    // Hosted search cannot run from a Lite input prefix. When switching to
+    // regular Responses, move all prefixed tools without duplicating definitions.
+    let convertedLitePrefix = false;
+    if (isCodexResponsesLiteModel(upstreamModel) && Array.isArray(body.input)
+      && (body.tools?.some?.(tool => tool?.type === "web_search")
+        || body.input.some(item => item?.type === "additional_tools" && item.tools?.some?.(tool => tool?.type === "web_search")))) {
+      const tools = Array.isArray(body.tools) ? [...body.tools] : [];
+      const seen = new Set(tools.map(tool => `${tool?.type}:${tool?.name || tool?.function?.name || ""}`));
+      for (const item of body.input) {
+        if (item?.type !== "additional_tools" || !Array.isArray(item.tools)) continue;
+        for (const tool of item.tools) {
+          const name = `${tool?.type}:${tool?.name || tool?.function?.name || ""}`;
+          if (!seen.has(name)) { tools.push(tool); seen.add(name); }
+        }
+      }
+      body.tools = tools;
+      convertedLitePrefix = body.input.some(item => item?.type === "additional_tools");
+      body.input = body.input.filter(item => item?.type !== "additional_tools");
+    }
+    const responsesLite = isCodexResponsesLiteModel(upstreamModel)
+      && !body.tools?.some?.(tool => tool?.type === "web_search");
 
     // Ensure input is present and non-empty (Codex API rejects empty input)
     if (!body.input || (Array.isArray(body.input) && body.input.length === 0)) {
@@ -417,7 +604,7 @@ export class CodexExecutor extends BaseExecutor {
     // Keep system prompts in body.input as role=developer so they stay in the cacheable prefix
     convertSystemToDeveloperRole(body);
     // Strip server-generated item IDs (rs_/fc_/resp_/msg_) — Codex /responses can't resolve when store=false
-    stripStoredItemReferences(body);
+    stripStoredItemReferences(body, responsesLite);
     // Flatten function tools + drop unsupported types
     normalizeCodexTools(body);
 
@@ -425,7 +612,7 @@ export class CodexExecutor extends BaseExecutor {
     body.stream = true;
 
     // If no instructions provided, inject default Codex instructions
-    if (!body.instructions || body.instructions.trim() === "") {
+    if (!responsesLite && !convertedLitePrefix && (!body.instructions || body.instructions.trim() === "")) {
       body.instructions = CODEX_DEFAULT_INSTRUCTIONS;
     }
 
@@ -438,7 +625,29 @@ export class CodexExecutor extends BaseExecutor {
     }
 
     // Map virtual Codex review models to the upstream Codex model before suffix parsing.
-    body.model = getModelUpstreamId("cx", body.model || model);
+    body.model = upstreamModel;
+
+    if (responsesLite) {
+      // Codex 0.155 carries tools and instructions as input prefix items.
+      const input = Array.isArray(body.input) ? body.input : [body.input];
+      const hasLitePrefix = input.some((item) => item?.type === "additional_tools");
+      if (!hasLitePrefix) {
+        const instructions = typeof body.instructions === "string" && body.instructions.trim()
+          ? body.instructions : CODEX_DEFAULT_INSTRUCTIONS;
+        const prefix = [{ type: "additional_tools", role: "developer", tools: Array.isArray(body.tools) ? body.tools : [] }];
+        if (instructions) {
+          prefix.push({ type: "message", role: "developer", content: [{ type: "input_text", text: instructions }] });
+        }
+        input.unshift(...prefix);
+      }
+      body.input = input;
+      body.instructions = "";
+      body.tools = null;
+      body.tool_choice ||= "auto";
+      body.parallel_tool_calls = false;
+    } else {
+      delete body.parallel_tool_calls;
+    }
 
     // Extract thinking level from model name suffix
     // e.g., gpt-5.3-codex-high → high, gpt-5.3-codex → medium (default)
@@ -455,12 +664,13 @@ export class CodexExecutor extends BaseExecutor {
 
     // Priority: explicit reasoning.effort > reasoning_effort param > model suffix > default (medium)
     if (!body.reasoning) {
-      const effort = normalizeReasoningEffort(body.model, body.reasoning_effort || modelEffort || 'low');
-      body.reasoning = { effort, summary: "auto" };
+      const effort = normalizeReasoningEffort(body.model, body.reasoning_effort || modelEffort || (responsesLite ? 'medium' : 'low'));
+      body.reasoning = responsesLite ? { effort } : { effort, summary: "auto" };
     } else {
       body.reasoning.effort = normalizeReasoningEffort(body.model, body.reasoning.effort);
-      if (!body.reasoning.summary) body.reasoning.summary = "auto";
+      if (!responsesLite && !body.reasoning.summary) body.reasoning.summary = "auto";
     }
+    if (responsesLite) body.reasoning.context = "all_turns";
     delete body.reasoning_effort;
 
     // Include reasoning encrypted content (required by Codex backend for reasoning models)

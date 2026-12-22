@@ -1,19 +1,7 @@
-import { machineIdSync } from "node-machine-id";
-import crypto from "node:crypto";
-
-let cachedRawId = null;
-
-function loadRawMachineId() {
-  if (cachedRawId) return cachedRawId;
-  try {
-    cachedRawId = machineIdSync();
-  } catch {
-    cachedRawId = crypto.randomUUID();
-  }
-  return cachedRawId;
-}
+// Engine-side deployment identity: delegates to the application layer so the
+// whole product reports one stable id (see src/shared/utils/machineId.js).
+import { getConsistentMachineId as appMachineId } from "@/shared/utils/machineId.js";
 
 export async function getConsistentMachineId(salt = "endpoint-proxy-salt") {
-  const rawId = loadRawMachineId();
-  return crypto.createHash("sha256").update(rawId + salt).digest("hex").substring(0, 16);
+  return appMachineId(salt);
 }

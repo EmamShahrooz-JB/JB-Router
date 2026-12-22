@@ -1,13 +1,14 @@
 // Agent Skills metadata — single source of truth for /dashboard/skills page.
-// Each skill = 1 raw GitHub URL the user copies and pastes to any AI agent.
+// Each skill is a Markdown file served by this deployment itself
+// (public/skills/<id>/SKILL.md → GET /skills/<id>/SKILL.md). The Worker fills
+// in the deployment URL when it serves the file, so the link a user copies
+// always points at their own router.
 
-const REPO = "EmamShahrooz-JB/JB-Router";
-const BRANCH = "master";
-const SKILL_PATH = "skills";
+const SOURCE_REPO = "EmamShahrooz-JB/JB-Router";
+const SOURCE_BRANCH = "main";
 
-export const SKILLS_REPO_URL = `https://github.com/${REPO}`;
-export const SKILLS_RAW_BASE = `https://raw.githubusercontent.com/${REPO}/refs/heads/${BRANCH}/${SKILL_PATH}`;
-export const SKILLS_BLOB_BASE = `https://github.com/${REPO}/blob/${BRANCH}/${SKILL_PATH}`;
+export const SKILLS_REPO_URL = `https://github.com/${SOURCE_REPO}`;
+export const SKILLS_SOURCE_TREE_URL = `${SKILLS_REPO_URL}/tree/${SOURCE_BRANCH}/public/skills`;
 
 export const SKILLS = [
   {
@@ -69,10 +70,16 @@ export const SKILLS = [
   },
 ];
 
-export function getSkillRawUrl(id) {
-  return `${SKILLS_RAW_BASE}/${id}/SKILL.md`;
+function currentOrigin() {
+  return typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
 }
 
+/** Link the user pastes to an AI agent. Served by this deployment. */
+export function getSkillRawUrl(id, origin = currentOrigin()) {
+  return `${origin}/skills/${id}/SKILL.md`;
+}
+
+/** Human-readable source of the skill. */
 export function getSkillBlobUrl(id) {
-  return `${SKILLS_BLOB_BASE}/${id}/SKILL.md`;
+  return `${SKILLS_REPO_URL}/blob/${SOURCE_BRANCH}/public/skills/${id}/SKILL.md`;
 }

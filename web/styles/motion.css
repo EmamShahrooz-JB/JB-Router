@@ -1,0 +1,140 @@
+/* ============================================================
+   JB-Router motion layer
+   Small, GPU-friendly (transform/opacity only) animations that sit
+   on top of the base theme. Everything is disabled for users who
+   ask for reduced motion.
+   ============================================================ */
+:root {
+  --jb-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --jb-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --jb-dur-fast: 140ms;
+  --jb-dur: 240ms;
+  --jb-dur-slow: 420ms;
+}
+
+/* Self-hosted Inter (see web/main.jsx) */
+:root { --font-inter: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif; }
+
+/* ---------- Page transitions ---------- */
+@keyframes jb-page-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.995); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes jb-fade { from { opacity: 0; } to { opacity: 1; } }
+.jb-page-enter { animation: jb-page-in var(--jb-dur-slow) var(--jb-ease-out) both; }
+.jb-fade-in { animation: jb-fade var(--jb-dur) ease-out both; }
+
+/* Staggered reveal for direct children (cards, list rows). */
+@keyframes jb-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.jb-stagger > * { animation: jb-rise var(--jb-dur-slow) var(--jb-ease-out) both; }
+.jb-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.jb-stagger > *:nth-child(2) { animation-delay: 50ms; }
+.jb-stagger > *:nth-child(3) { animation-delay: 100ms; }
+.jb-stagger > *:nth-child(4) { animation-delay: 150ms; }
+.jb-stagger > *:nth-child(5) { animation-delay: 200ms; }
+.jb-stagger > *:nth-child(6) { animation-delay: 250ms; }
+.jb-stagger > *:nth-child(n + 7) { animation-delay: 300ms; }
+
+/* ---------- Route progress ---------- */
+.jb-route-progress {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, transparent, var(--color-primary, #e8590c), transparent);
+  opacity: 0;
+  transform: scaleX(0);
+}
+.jb-route-progress--run { opacity: 1; transform: scaleX(0.7); transition: transform 260ms var(--jb-ease-out), opacity 120ms linear; }
+.jb-route-progress--done { opacity: 0; transform: scaleX(1); transition: transform 220ms var(--jb-ease-out), opacity 300ms ease-out 80ms; }
+
+/* ---------- Skeleton shimmer ---------- */
+@keyframes jb-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.jb-skeleton {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  background-image: linear-gradient(100deg, transparent 20%, color-mix(in srgb, currentColor 9%, transparent) 50%, transparent 80%);
+  background-size: 200% 100%;
+  animation: jb-shimmer 1.6s ease-in-out infinite;
+}
+
+/* ---------- Brand loader ---------- */
+@keyframes jb-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+@keyframes jb-spin { to { transform: rotate(360deg); } }
+.jb-breathe { animation: jb-breathe 2.2s ease-in-out infinite; }
+.jb-orbit { animation: jb-spin 1.1s linear infinite; }
+
+/* ---------- Micro-interactions ---------- */
+.jb-press { transition: transform var(--jb-dur-fast) var(--jb-ease-out), opacity var(--jb-dur-fast) linear, background-color var(--jb-dur) ease, box-shadow var(--jb-dur) ease; }
+.jb-press:active:not(:disabled) { transform: scale(0.965); }
+
+/* Lift on hover for interactive cards/tiles. */
+.jb-lift { transition: transform var(--jb-dur) var(--jb-ease-out), box-shadow var(--jb-dur) ease, border-color var(--jb-dur) ease; will-change: transform; }
+@media (hover: hover) {
+  .jb-lift:hover { transform: translate3d(0, -2px, 0); box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.28); }
+}
+
+/* Icon nudge inside hovered nav items / buttons. */
+.jb-nav-icon { transition: transform var(--jb-dur) var(--jb-ease-spring), color var(--jb-dur) ease; }
+@media (hover: hover) {
+  a:hover > .jb-nav-icon, button:hover > .jb-nav-icon { transform: translate3d(1px, 0, 0) scale(1.12); }
+}
+
+/* Sidebar: sliding active pill + entrance. */
+@keyframes jb-nav-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+.lg-nav-active { animation: jb-nav-pop var(--jb-dur) var(--jb-ease-spring) both; }
+@keyframes jb-sidebar-in { from { opacity: 0; transform: translate3d(-14px, 0, 0); } to { opacity: 1; transform: none; } }
+.jb-sidebar-enter { animation: jb-sidebar-in var(--jb-dur-slow) var(--jb-ease-out) both; }
+
+/* ---------- Expand / collapse (grid-rows trick: animates to auto height) ---------- */
+.jb-collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--jb-dur) var(--jb-ease-out), opacity var(--jb-dur) ease; }
+.jb-collapse[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.jb-collapse > * { min-height: 0; overflow: hidden; }
+.jb-chevron { transition: transform var(--jb-dur) var(--jb-ease-out); }
+.jb-chevron[data-open="true"] { transform: rotate(180deg); }
+
+/* ---------- Modals ---------- */
+@keyframes jb-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes jb-modal-in { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.97); } to { opacity: 1; transform: none; } }
+.jb-scrim-enter { animation: jb-scrim-in var(--jb-dur) ease-out both; }
+.jb-modal-enter { animation: jb-modal-in 300ms var(--jb-ease-spring) both; }
+@keyframes jb-scrim-out { to { opacity: 0; } }
+@keyframes jb-modal-out { to { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); } }
+.jb-scrim-exit { animation: jb-scrim-out 160ms ease-in both; }
+.jb-modal-exit { animation: jb-modal-out 160ms ease-in both; }
+
+/* ---------- Toasts ---------- */
+@keyframes jb-toast-in { from { opacity: 0; transform: translate3d(24px, 0, 0) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes jb-toast-out { to { opacity: 0; transform: translate3d(24px, 0, 0) scale(0.96); } }
+@keyframes jb-toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.jb-toast-enter { animation: jb-toast-in 320ms var(--jb-ease-spring) both; }
+.jb-toast-exit { animation: jb-toast-out 180ms ease-in both; }
+.jb-toast-timer { transform-origin: left center; animation: jb-toast-timer linear both; }
+
+/* ---------- Dashboard elements ---------- */
+@keyframes jb-pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+.jb-live-dot { border-radius: 9999px; animation: jb-pulse-ring 2s ease-out infinite; }
+@keyframes jb-bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.jb-bar { transform-origin: left center; animation: jb-bar-grow 700ms var(--jb-ease-out) both; }
+.jb-spin { animation: jb-spin 0.9s linear infinite; }
+
+/* Focus ring that is visible on every surface (keyboard users). */
+.jb-focus:focus-visible { outline: 2px solid var(--color-primary, #e8590c); outline-offset: 2px; }
+
+/* Brand mark: the three routes draw themselves once when the mark appears. */
+@keyframes jb-route-draw { from { stroke-dashoffset: 16; opacity: 0.2; } to { stroke-dashoffset: 0; opacity: 1; } }
+.jb-mark-route { stroke-dasharray: 16; animation: jb-route-draw 700ms var(--jb-ease-out, ease-out) both; }
+.jb-mark-route:nth-of-type(3) { animation-delay: 90ms; }
+.jb-mark-route:nth-of-type(4) { animation-delay: 180ms; }
+
+/* ---------- Accessibility: honour reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .jb-page-enter, .jb-fade-in, .jb-stagger > *, .jb-modal-enter, .jb-scrim-enter, .jb-modal-exit, .jb-scrim-exit,
+  .jb-toast-enter, .jb-toast-exit, .jb-sidebar-enter, .lg-nav-active, .jb-bar, .jb-breathe, .jb-orbit, .jb-live-dot, .jb-mark-route {
+    animation: none !important;
+  }
+  .jb-skeleton { animation: none; }
+  .jb-press, .jb-lift, .jb-nav-icon, .jb-collapse, .jb-chevron, .jb-route-progress { transition: none !important; }
+  .jb-toast-timer { animation: none; transform: scaleX(0); }
+}

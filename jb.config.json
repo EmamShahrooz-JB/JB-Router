@@ -1,0 +1,18 @@
+{
+  "name": "JB-Router",
+  "shortName": "JB-Router",
+  "tagline": "AI Infrastructure Management",
+  "description": "One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly — on Cloudflare Workers.",
+  "status": "stable",
+  "creator": "EmamShahrooz-JB",
+  "developer": "EmamShahrooz-JB",
+  "repository": "https://github.com/EmamShahrooz-JB/JB-Router",
+  "platform": "Cloudflare Workers",
+  "upstream": {
+    "name": "9router",
+    "repository": "https://github.com/decolua/9router",
+    "license": "MIT",
+    "basedOnVersion": "0.6.3",
+    "basedOnCommit": "44e0aa4ffabc1ea8665b12a5de2a5bfb127a9cfd"
+  }
+}

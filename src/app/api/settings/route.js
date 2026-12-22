@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { getSettings, updateSettings } from "@/lib/localDb";
 import { applyOutboundProxyEnv } from "@/lib/network/outboundProxy";
 import { resetComboRotation } from "open-sse/services/combo.js";
-import { resetRateLimits } from "@/lib/rateLimit";
 import bcrypt from "bcryptjs";
+import { verifyDashboardPassword, getPasswordState } from "@/lib/auth/dashboardSession";
+import { isLoginDisableAllowed, isLoginRequired } from "@/lib/auth/accessGuard";
+import { getEnv } from "@/lib/platform/runtime.js";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -14,6 +16,8 @@ const SETTINGS_RESPONSE_HEADERS = {
 
 // Secrets must never be mass-assigned from request body (CWE-915)
 const PROTECTED_SETTING_KEYS = ["password", "mitmSudoEncrypted"];
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 256;
 
 export async function GET() {
   try {
@@ -36,40 +40,81 @@ export async function GET() {
   }
 }
 
+const MAX_PROMPT_CONFIG_BYTES = 1024 * 1024;
+
+function validatePromptConfig(config) {
+  if (!Array.isArray(config?.presets) || typeof config.active !== "string") return "Invalid prompt presets";
+  if (Buffer.byteLength(JSON.stringify(config)) > MAX_PROMPT_CONFIG_BYTES) return "Prompt presets exceed 1 MB";
+
+  const names = new Set();
+  const hasText = value => typeof value === "string" && value.trim();
+  for (const preset of config.presets) {
+    if (!hasText(preset?.name) || preset.name !== preset.name.trim()) return "Enter a preset name";
+    const key = preset.name.toLowerCase();
+    if (names.has(key)) return "Preset names must be unique";
+    names.add(key);
+    if (typeof preset.system !== "string" || !Array.isArray(preset.pairs)) return "Invalid prompt preset";
+    if (preset.pairs.some(pair => !hasText(pair?.user) || !hasText(pair?.assistant))) {
+      return "Complete both messages in each pair";
+    }
+  }
+  if (config.presets.length ? !config.presets.some(p => p.name === config.active) : config.active !== "") {
+    return "Invalid active preset";
+  }
+  return null;
+}
+
 export async function PATCH(request) {
   try {
     const body = await request.json();
+    if (body.customPromptConfig !== undefined) {
+      const error = validatePromptConfig(body.customPromptConfig);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      const { active, presets } = body.customPromptConfig;
+      body.customPromptConfig = {
+        active,
+        presets: presets.map(({ name, system, pairs }) => ({
+          name, system, pairs: pairs.map(({ user, assistant }) => ({ user, assistant })),
+        })),
+      };
+    }
+    if ((body.customPromptEnabled !== undefined && typeof body.customPromptEnabled !== "boolean") ||
+        (body.customPrompt !== undefined && typeof body.customPrompt !== "string")) {
+      return NextResponse.json({ error: "Invalid custom prompt settings" }, { status: 400 });
+    }
 
     // Strip protected secrets before any internal handling sets them
     for (const key of PROTECTED_SETTING_KEYS) delete body[key];
 
-    // If updating password, hash it
-    if (body.newPassword) {
-      const settings = await getSettings();
-      const currentHash = settings.password;
+    // Turning the login off exposes the dashboard to the whole internet. It is
+    // only possible when the operator opted in (ALLOW_DISABLE_LOGIN=true), e.g.
+    // because the Worker sits behind Cloudflare Access.
+    if (body.requireLogin === false && !isLoginDisableAllowed()) {
+      return NextResponse.json(
+        { error: "Disabling the login is not allowed on this deployment. Set ALLOW_DISABLE_LOGIN=true only when the Worker is protected by Cloudflare Access." },
+        { status: 403 }
+      );
+    }
 
-      // Verify current password if it exists
-      if (currentHash) {
+    // Password change: always re-authenticate with the current password
+    // (the stored one, or INITIAL_PASSWORD when none was set yet).
+    if (body.newPassword !== undefined) {
+      if (typeof body.newPassword !== "string" || body.newPassword.length < MIN_PASSWORD_LENGTH || body.newPassword.length > MAX_PASSWORD_LENGTH) {
+        return NextResponse.json({ error: `Password must be ${MIN_PASSWORD_LENGTH}–${MAX_PASSWORD_LENGTH} characters long` }, { status: 400 });
+      }
+      if ((await getPasswordState()) !== "unset") {
         if (!body.currentPassword) {
           return NextResponse.json({ error: "Current password required" }, { status: 400 });
         }
-        const isValid = await bcrypt.compare(body.currentPassword, currentHash);
-        if (!isValid) {
+        if (!(await verifyDashboardPassword(body.currentPassword))) {
           return NextResponse.json({ error: "Invalid current password" }, { status: 401 });
         }
-      } else {
-        // First time setting password, no current password needed
-        // Allow empty currentPassword or default "123456"
-        if (body.currentPassword && body.currentPassword !== (process.env.INITIAL_PASSWORD || "123456")) {
-           return NextResponse.json({ error: "Invalid current password" }, { status: 401 });
-        }
       }
-
       const salt = await bcrypt.genSalt(10);
       body.password = await bcrypt.hash(body.newPassword, salt);
-      delete body.newPassword;
-      delete body.currentPassword;
     }
+    delete body.newPassword;
+    delete body.currentPassword;
 
     if (Object.prototype.hasOwnProperty.call(body, "oidcClientSecret")) {
       if (!body.oidcClientSecret || !String(body.oidcClientSecret).trim()) {
@@ -88,15 +133,6 @@ export async function PATCH(request) {
       applyOutboundProxyEnv(settings);
     }
 
-    // Drop stale throttling buckets when the limits themselves change
-    if (
-      Object.prototype.hasOwnProperty.call(body, "rateLimitEnabled") ||
-      Object.prototype.hasOwnProperty.call(body, "rateLimitPerMinute") ||
-      Object.prototype.hasOwnProperty.call(body, "rateLimitBurst")
-    ) {
-      resetRateLimits();
-    }
-
     // Invalidate combo rotation state when strategy settings change
     if (
       Object.prototype.hasOwnProperty.call(body, "comboStrategy") ||
@@ -106,20 +142,14 @@ export async function PATCH(request) {
       resetComboRotation();
     }
 
-    if (
-      Object.prototype.hasOwnProperty.call(body, "claudeAutoPing") ||
-      Object.prototype.hasOwnProperty.call(body, "codexAutoPing")
-    ) {
-      // Keep the scheduler absent when no account opted in; load its provider graph only on demand.
-      import("@/shared/services/quotaAutoPing")
-        .then(({ configureQuotaAutoPing }) => {
-          configureQuotaAutoPing(settings);
-        })
-        .catch((error) => console.warn("[AutoPing] settings update failed:", error.message));
-    }
+    // Quota auto-ping needs no reconfiguration here: the Durable Object alarm
+    // (src/lib/platform/jobs.js) re-reads the settings on every tick.
 
     const { password, oidcClientSecret, ...safeSettings } = settings;
     safeSettings.oidcConfigured = !!(safeSettings.oidcIssuerUrl && safeSettings.oidcClientId && oidcClientSecret);
+    safeSettings.requireLogin = await isLoginRequired();
+    safeSettings.canDisableLogin = isLoginDisableAllowed();
+    safeSettings.hasPassword = !!password;
     return NextResponse.json(safeSettings, { headers: SETTINGS_RESPONSE_HEADERS });
   } catch (error) {
     console.log("Error updating settings:", error);

@@ -1,0 +1,14 @@
+# JB-Router — local development secrets (copy to .dev.vars, which is git-ignored).
+# Production values are set with `wrangler secret put <NAME>` — never commit real values.
+
+# REQUIRED. Dashboard password until you change it in Profile → Password.
+INITIAL_PASSWORD=
+
+# OPTIONAL. Random values are generated and stored privately when left empty.
+# JWT_SECRET=
+# API_KEY_SECRET=
+# MACHINE_ID_SALT=
+
+# OPTIONAL. Only for the "Google AI plan" provider: the Google OAuth client it signs in with.
+# GOOGLE_AI_PLAN_CLIENT_ID=
+# GOOGLE_AI_PLAN_CLIENT_SECRET=

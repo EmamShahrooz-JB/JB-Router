@@ -3,14 +3,16 @@ import { cookies } from "next/headers";
 import { getSettings } from "@/lib/localDb";
 import { isOidcConfigured } from "@/lib/auth/oidc";
 import { isSamlConfigured } from "@/lib/auth/saml.js";
-import { getDashboardAuthSession } from "@/lib/auth/dashboardSession";
+import { getDashboardAuthSession, getPasswordState } from "@/lib/auth/dashboardSession";
+import { isLoginRequired, isLoginDisableAllowed } from "@/lib/auth/accessGuard";
 
 export async function GET() {
   try {
     const settings = await getSettings();
     const cookieStore = await cookies();
     const session = await getDashboardAuthSession(cookieStore.get("auth_token")?.value);
-    const requireLogin = settings.requireLogin !== false;
+    const requireLogin = await isLoginRequired();
+    const passwordState = await getPasswordState();
     const authMode = settings.authMode || "password";
     const ssoType = settings.ssoType || "oidc";
     const oidcName = String(session?.oidcName || "").trim();
@@ -36,6 +38,8 @@ export async function GET() {
       samlConfigured: isSamlConfigured(settings),
       samlLoginLabel: (settings.samlLoginLabel || "Sign in with SAML SSO").trim() || "Sign in with SAML SSO",
       hasPassword: !!settings.password,
+      setupRequired: passwordState === "unset",
+      canDisableLogin: isLoginDisableAllowed(),
       displayName,
       loginMethod,
       authenticated: !!session,

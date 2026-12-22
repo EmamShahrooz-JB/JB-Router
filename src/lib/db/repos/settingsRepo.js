@@ -25,12 +25,6 @@ const DEFAULT_SETTINGS = {
   },
   requireLogin: true,
   requireApiKey: true,
-  // Gateway throttling (src/lib/rateLimit.js). Enabled by default so a leaked
-  // key can't drain a user's upstream quota; tuned high enough to stay out of
-  // the way of normal IDE/agent traffic.
-  rateLimitEnabled: true,
-  rateLimitPerMinute: 600,
-  rateLimitBurst: 120,
   tunnelDashboardAccess: true,
   authMode: "password",
   ssoType: "oidc",
@@ -64,10 +58,17 @@ const DEFAULT_SETTINGS = {
   cavemanLevel: "full",
   ponytailEnabled: false,
   ponytailLevel: "full",
+  customPromptEnabled: false,
+  customPrompt: "",
+  customPromptConfig: null,
+  // REA allow: replace built-in security-policy paragraphs with REA guidance.
+  reaAllowEnabled: false,
   pxpipeEnabled: false,
   pxpipeAutoInstall: true,
   pxpipeMinChars: 25000,
   pxpipeTimeoutMs: 15000,
+  // Per-provider user header overrides applied at dispatch: { [providerId]: { headers: {..} } }
+  providerOverrides: {},
 };
 
 async function readRaw() {
@@ -102,28 +103,24 @@ export function mergeWithDefaults(raw) {
       }
     }
   }
+  const config = merged.customPromptConfig;
+  if (!Array.isArray(config?.presets)) {
+    merged.customPromptConfig = legacyPromptConfig(merged.customPrompt);
+  } else {
+    merged.customPrompt = config.presets.find(p => p?.name === config.active)?.system ?? "";
+  }
   return merged;
 }
 
-// Short-lived memo: a single chat request reads settings 3-4 times (chat
-// handler, account selection, combo strategy, token refresh), and every read
-// was a SQLite round-trip plus a JSON parse. The TTL is deliberately tiny so a
-// settings change made from another process still lands almost immediately;
-// `updateSettings` below invalidates synchronously for the common case.
-const SETTINGS_CACHE_TTL_MS = Number(process.env.JB_ROUTER_SETTINGS_TTL_MS || 1500);
-let settingsCache = null; // { value, at }
-
-export function invalidateSettingsCache() {
-  settingsCache = null;
+function legacyPromptConfig(system) {
+  if (typeof system !== "string" || !system) return { active: "", presets: [] };
+  const name = "Default";
+  return { active: name, presets: [{ name, system, pairs: [] }] };
 }
 
 export async function getSettings() {
-  const now = Date.now();
-  if (settingsCache && now - settingsCache.at < SETTINGS_CACHE_TTL_MS) return settingsCache.value;
   const raw = await readRaw();
-  const value = mergeWithDefaults(raw);
-  settingsCache = { value, at: now };
-  return value;
+  return mergeWithDefaults(raw);
 }
 
 // Atomic read-merge-write inside transaction (prevents losing concurrent updates)
@@ -134,14 +131,20 @@ export async function updateSettings(updates) {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
     const current = row ? parseJson(row.data, {}) : {};
     next = { ...current, ...updates };
+    // Legacy clients edit only the active preset's system text, never its pairs.
+    if (typeof updates.customPrompt === "string" && !updates.customPromptConfig) {
+      const config = current.customPromptConfig;
+      const active = config?.presets?.find(p => p.name === config.active);
+      if (active) active.system = updates.customPrompt;
+      else next.customPromptConfig = legacyPromptConfig(updates.customPrompt);
+    }
+    if (next.customPromptConfig) delete next.customPrompt;
     db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],
     );
   });
-  const merged = mergeWithDefaults(next);
-  settingsCache = { value: merged, at: Date.now() };
-  return merged;
+  return mergeWithDefaults(next);
 }
 
 export async function isCloudEnabled() {

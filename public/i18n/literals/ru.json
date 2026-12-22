@@ -178,7 +178,7 @@
   "Antigravity/Copilot IDE request → DNS redirect to localhost:443 → MITM proxy intercepts → JB-Router → response to Antigravity/Copilot": "Запрос Antigravity/Copilot IDE → Перенаправление DNS на localhost:443 → Прокси MITM перехватывает → JB-Router → ответ для Antigravity/Copilot",
   "No API keys — create one in Keys page": "Нет ключей API — создайте один на странице ключей",
   "e.g. a warm, gentle voice, speaking slowly with a British accent": "напр.: тёплый мягкий голос, медленно говорящий с британским акцентом",
-  "sk_jbrouter (default)": "sk_jbrouter (по умолчанию)",
+  "sk_jb-router (default)": "sk_jb-router (по умолчанию)",
   "Server started": "Сервер запущен",
   "Failed to start server": "Ошибка при запуске сервера",
   "Server stopped — all DNS cleared": "Сервер остановлен — все DNS очищено",
