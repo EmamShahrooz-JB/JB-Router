@@ -15,7 +15,7 @@ vi.mock("@/shared/constants/appInfo.gen.js", () => ({ APP_INFO, default: APP_INF
 
 import { installRuntime } from "@/lib/platform/runtime.js";
 import { __resetAdapterForTests, getAdapter } from "@/lib/db/driver.js";
-import { planRollback, runUpdaterTick, startRollback, startUpdate, onBoot } from "@/lib/updater/engine.js";
+import { listVersionHistory, parseBuildTag, planRollback, runUpdaterTick, startRollback, startUpdate, onBoot } from "@/lib/updater/engine.js";
 import { getUpdateStatus, dismissUpdate } from "@/lib/updater/check.js";
 import { listAudit, scrub } from "@/lib/updater/audit.js";
 import { getRun, getBackup } from "@/lib/updater/store.js";
@@ -569,5 +569,58 @@ describe("Cloudflare's changed-secrets guard (code 10220)", () => {
     await startRollback({ versionId: first, actor: ACTOR, origin: ORIGIN, acknowledge: true });
     await runUpdaterTick();
     expect(cf.activeId()).toBe(first);
+  });
+});
+
+describe("after an owner rollback", () => {
+  it("postpones the prompt for the newer release instead of covering the rollback report", async () => {
+    publish("v1.2.0", makeRelease({ version: "1.2.0" }), { latest: true });
+    const first = cf.activeId();
+    await onBoot();
+    const second = cf.addVersion();
+    cf.deploy(second.id);
+    runAs(second.id, "1.1.0");
+    await onBoot();
+    expect((await getUpdateStatus({ force: true })).notify).toBe(true);
+
+    await startRollback({ versionId: first, actor: ACTOR, origin: ORIGIN });
+    await runUpdaterTick();
+    runAs(first, "1.1.0");
+    await tickUntil(async () => !(await getUpdateStatus()).activeRun);
+
+    const status = await getUpdateStatus();
+    expect(status.activeRun).toBeNull();
+    expect(status.available).toBe(true);
+    expect(status.notify).toBe(false);
+    expect(status.dismissed).toMatchObject({ version: "1.2.0" });
+  });
+});
+
+describe("versions named by the deploy script", () => {
+  it("reads v<version>-<commit> tags and ignores everything else", () => {
+    expect(parseBuildTag("v1.1.2-b9e7d3c")).toMatchObject({ appVersion: "1.1.2", commit: "b9e7d3c" });
+    expect(parseBuildTag("v2.0.0")).toMatchObject({ appVersion: "2.0.0", commit: null });
+    // Builds before 1.1.2 were never tagged, and 1.0.x has no updater: a tag must not vouch for them.
+    expect(parseBuildTag("v1.0.0-abcdef1")).toBeNull();
+    expect(parseBuildTag("v1.1.1-abcdef1")).toBeNull();
+    expect(parseBuildTag("release-candidate")).toBeNull();
+    expect(parseBuildTag(null)).toBeNull();
+  });
+
+  it("labels a tagged build this installation never ran", async () => {
+    await onBoot();
+    const tagged = cf.addVersion({ tag: "v1.1.2-abcdef1" });
+    const untagged = cf.addVersion();
+    const live = cf.addVersion();
+    cf.deploy(live.id);
+    runAs(live.id, "1.1.0");
+    await onBoot();
+
+    const history = await listVersionHistory();
+    expect(history.versions.find((v) => v.id === tagged.id)).toMatchObject({ appVersion: "1.1.2", commit: "abcdef1", hasUpdater: true });
+    expect(history.versions.find((v) => v.id === untagged.id)).toMatchObject({ appVersion: null, hasUpdater: false });
+
+    expect(await planRollback(tagged.id)).toMatchObject({ appVersion: "1.1.2", legacy: false });
+    expect(await planRollback(untagged.id)).toMatchObject({ appVersion: null, legacy: true });
   });
 });

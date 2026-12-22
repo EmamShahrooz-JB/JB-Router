@@ -142,6 +142,9 @@ export default function UpdatePrompt() {
 
   useEffect(() => {
     if (status?.notify && status.release && seenVersion !== status.release.version) {
+      // Never open on top of another dialog (a report, a confirmation); the
+      // sidebar notice stays, and the prompt comes back on the next visit.
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]')) return;
       setSeenVersion(status.release.version);
       setOpen(true);
     }

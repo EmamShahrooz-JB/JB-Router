@@ -26,9 +26,9 @@ export function createFakeCloudflare({ account = "a".repeat(32), script = "jb-ro
     { name: "CLOUDFLARE_DEPLOY_TOKEN", type: "secret_text" },
   ];
 
-  function addVersion({ bindings = baseBindings(), triggeredBy = "version_upload", migrationTag = "v1", source = "wrangler", message } = {}) {
+  function addVersion({ bindings = baseBindings(), triggeredBy = "version_upload", migrationTag = "v1", source = "wrangler", message, tag } = {}) {
     counter += 1;
-    const version = { id: uuid(counter), number: counter, metadata: { created_on: new Date(Date.now() + counter).toISOString(), source, author_email: "owner@example.com" }, annotations: { "workers/triggered_by": triggeredBy, ...(message ? { "workers/message": message } : {}) }, bindings, migrationTag };
+    const version = { id: uuid(counter), number: counter, metadata: { created_on: new Date(Date.now() + counter).toISOString(), source, author_email: "owner@example.com" }, annotations: { "workers/triggered_by": triggeredBy, ...(message ? { "workers/message": message } : {}), ...(tag ? { "workers/tag": tag } : {}) }, bindings, migrationTag };
     state.versions.push(version);
     return version;
   }

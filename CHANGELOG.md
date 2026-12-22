@@ -3,6 +3,22 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.2
+
+Small corrections found while updating and rolling back a live installation.
+
+### Fixed
+- After a rollback, the prompt for the newer release opened on top of the rollback report. Choosing an older version now postpones that prompt for 24 hours, and the prompt never opens over another dialog. The sidebar notice and Version Management still show the release.
+- Version Management listed a build as "Unlabelled build" when it was replaced before it ever ran, for example by a secret change right after a deploy.
+
+### Changed
+- `npm run deploy` names each version it uploads (`v<version>-<commit>`), and Version Management uses that name for builds it has not seen running.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.1.1
 
 The first release that can be installed from the dashboard.

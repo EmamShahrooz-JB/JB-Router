@@ -121,3 +121,16 @@ export async function dismissUpdate(version, actor) {
   await audit({ ...actor, action: "update.postponed", target: `v${version}`, outcome: "ok", data: { until: new Date(until).toISOString() } });
   return { version, until: new Date(until).toISOString() };
 }
+
+/**
+ * The owner just chose an older version. Offering the newer release again the
+ * moment the rollback finishes would cover its report, so the prompt is
+ * postponed like "Not now"; the sidebar notice and Version Management still show it.
+ */
+export async function snoozeForRollback() {
+  const cache = await getState("check", null);
+  if (!cache?.release?.version) return null;
+  const until = Date.now() + SNOOZE_MS;
+  await setState("dismissed", { version: String(cache.release.version), until, reason: "rollback" });
+  return { version: cache.release.version, until: new Date(until).toISOString() };
+}

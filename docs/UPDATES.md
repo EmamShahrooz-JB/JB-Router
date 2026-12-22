@@ -9,6 +9,8 @@ JB-Router can update itself from the dashboard. It never does so on its own: an 
 
 **Not now** closes the dialog and changes nothing. The reminder returns after 24 hours, and the update stays available under Version Management.
 
+Rolling back to an older version postpones the dialog in the same way, so the newer release is not offered again the moment you leave it.
+
 ## One-time setup
 
 Checking for updates works out of the box. Installing them needs permission to publish to your Cloudflare account, which you grant with a token.

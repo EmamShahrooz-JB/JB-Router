@@ -18,6 +18,16 @@ import { parseJsonc, root } from "./release/lib.mjs";
 const localFile = join(root, "wrangler.local.json");
 const args = ["wrangler", "deploy", ...process.argv.slice(2)];
 
+// Name the uploaded version so Version Management can label it even if this
+// installation never gets to run it (see parseBuildTag in src/lib/updater/engine.js).
+if (!args.includes("--tag")) {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const git = spawnSync("git", ["rev-parse", "--short=7", "HEAD"], { cwd: root, encoding: "utf8" });
+  const commit = git.status === 0 ? git.stdout.trim() : "";
+  args.push("--tag", commit ? `v${version}-${commit}` : `v${version}`);
+  if (!args.includes("--message")) args.push("--message", `JB-Router v${version}${commit ? ` (${commit})` : ""}, deployed with wrangler`);
+}
+
 if (existsSync(localFile)) {
   const base = parseJsonc(readFileSync(join(root, "wrangler.jsonc"), "utf8"));
   const local = parseJsonc(readFileSync(localFile, "utf8"));

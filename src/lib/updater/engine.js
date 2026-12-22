@@ -41,6 +41,7 @@ import { downloadReleaseFiles, fetchVerifiedManifest, GitHubError, verifyManifes
 import { runHealthChecks } from "./health.js";
 import { ReleaseVerificationError, summarizeManifest, unpackBundle } from "./manifest.js";
 import { compareSemver, isNewer, normalizeVersion } from "./semver.js";
+import { snoozeForRollback } from "./check.js";
 import { ACTIVE_STATUSES, getActiveRun, getBackup, getKnownVersion, getRun, listKnownVersions, newRunId, recordVersion, saveRun, setState } from "./store.js";
 
 const STEP_TITLES = {
@@ -259,7 +260,8 @@ export async function planRollback(targetId, { config = getUpdaterConfig() } = {
   const listed = versions.find((v) => v.id === targetId);
   if (!listed) throw new UpdaterError("unknown_version", "Cloudflare no longer stores that version", 404);
 
-  const [target, live, known] = await Promise.all([getVersion(config, targetId), getVersion(config, active), getKnownVersion(targetId)]);
+  const [target, live, recorded] = await Promise.all([getVersion(config, targetId), getVersion(config, active), getKnownVersion(targetId)]);
+  const known = recorded || parseBuildTag(target.tag);
   const blockers = [];
   if (target.migrationTag !== live.migrationTag) blockers.push(`A Durable Object migration happened since that version (${target.migrationTag} → ${live.migrationTag}); Cloudflare does not allow rolling back across it`);
 
@@ -337,6 +339,7 @@ export async function startRollback({ versionId, actor, origin = null, acknowled
       ? newRun("rollback", RELEASE_STEPS, { ...common, toVersion: plan.release.version, to: { tag: plan.release.tag, cfVersionId: null } })
       : newRun("rollback", NATIVE_STEPS, { ...common, toVersion: plan.appVersion, to: { cfVersionId: versionId, commit: plan.commit, legacy: plan.legacy } });
   await saveRun(run);
+  await snoozeForRollback().catch(() => null);
   await audit({ ...actor, action: "rollback.approved", target: plan.appVersion ? `v${plan.appVersion}` : versionId, outcome: "ok", data: { runId: run.id, mode: plan.mode, cfTo: versionId, cfFrom: plan.activeId, acknowledged: Boolean(acknowledge) } });
   kick(0);
   return run;
@@ -724,6 +727,17 @@ export async function getRunForDashboard(id) {
   return publicRun(await getRun(id));
 }
 
+/**
+ * `npm run deploy` tags each version it uploads as `v<version>-<commit>`, so a
+ * build this installation never ran (for example one replaced seconds later by
+ * a secret change) still has a name and is known to carry the updater.
+ */
+export function parseBuildTag(tag) {
+  const match = /^v(\d+\.\d+\.\d+)(?:-([0-9a-f]{7,40}))?$/.exec(String(tag || ""));
+  if (!match || !isNewer(match[1], "1.1.1")) return null;
+  return { appVersion: match[1], commit: match[2] ? match[2].slice(0, 7) : null, source: "tag", healthyAt: null };
+}
+
 /** Cloudflare's stored versions joined with what this installation knows about them. */
 export async function listVersionHistory() {
   const config = getUpdaterConfig();
@@ -750,7 +764,7 @@ export async function listVersionHistory() {
     source: "cloudflare",
     current: { ...running, activeCfVersionId: active },
     versions: versions.map((v) => {
-      const k = knownById.get(v.id);
+      const k = knownById.get(v.id) || parseBuildTag(v.tag);
       const isCurrent = v.id === active;
       return {
         id: v.id,
