@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/shared/components";
+import RefreshButton from "@/shared/components/RefreshButton";
 import { useNotificationStore } from "@/store/notificationStore";
 
 const STATUS_CONFIG = {
@@ -21,6 +22,7 @@ const STATUS_CONFIG = {
 export default function ModelAvailabilityBadge() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [clearing, setClearing] = useState(null);
   const ref = useRef(null);
@@ -143,14 +145,16 @@ export default function ModelAvailabilityBadge() {
               </span>
               <span className="text-sm font-semibold text-text-main">Model Status</span>
             </div>
-            <button
-              type="button"
-              onClick={fetchStatus}
+            <RefreshButton
+              busy={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try { await fetchStatus(); } finally { setRefreshing(false); }
+              }}
               aria-label="Refresh model status"
-              className="p-1.5 rounded-lg hover:bg-surface text-text-muted hover:text-text-main transition-colors"
-            >
-              <span aria-hidden="true" className="material-symbols-outlined text-[14px]">refresh</span>
-            </button>
+              iconClassName="text-[14px]"
+              className="flex p-1.5 rounded-lg hover:bg-surface text-text-muted hover:text-text-main transition-colors"
+            />
           </div>
 
           <div className="px-4 py-3 max-h-60 overflow-y-auto">

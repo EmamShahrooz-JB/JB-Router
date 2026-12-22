@@ -4,6 +4,7 @@ import { useState } from "react";
 import Card from "@/shared/components/Card";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import Badge from "@/shared/components/Badge";
+import RefreshButton from "@/shared/components/RefreshButton";
 import QuotaProgressBar from "./QuotaProgressBar";
 import { calculatePercentage } from "./utils";
 
@@ -90,20 +91,14 @@ export default function ProviderLimitCard({
         </div>
 
         {/* Refresh Button */}
-        <button
+        <RefreshButton
+          busy={refreshing || loading}
           onClick={handleRefresh}
-          disabled={refreshing || loading}
-          className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          iconClassName="text-[20px] text-text-muted"
+          className="flex p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           title="Refresh quota"
-        >
-          <span
-            className={`material-symbols-outlined text-[20px] text-text-muted ${
-              refreshing || loading ? "animate-spin" : ""
-            }`}
-          >
-            refresh
-          </span>
-        </button>
+          aria-label="Refresh quota"
+        />
       </div>
 
       {/* Loading State */}

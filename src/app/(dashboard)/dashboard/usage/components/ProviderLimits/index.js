@@ -43,6 +43,7 @@ import {
 } from "./utils";
 import Card from "@/shared/components/Card";
 import Button from "@/shared/components/Button";
+import RefreshButton from "@/shared/components/RefreshButton";
 import { ConfirmModal, EditConnectionModal } from "@/shared/components";
 import AutoPingScheduleModal from "@/app/(dashboard)/dashboard/providers/[id]/AutoPingScheduleModal";
 import UsageCredentialModal from "./UsageCredentialModal";
@@ -1097,20 +1098,14 @@ export default function ProviderLimits() {
 
 
           {/* Refresh all button */}
-          <button
-            type="button"
+          <RefreshButton
+            busy={refreshingAll}
             onClick={() => refreshAll(true)}
-            disabled={refreshingAll}
+            iconStyle={{ fontSize: "16px" }}
             className="flex size-9 shrink-0 items-center justify-center rounded-full text-text-primary transition-colors hover:bg-black/5 lg-inset disabled:opacity-50 dark:hover:bg-white/5"
             title="Refresh all"
-          >
-            <span
-              className={`material-symbols-outlined ${refreshingAll ? "animate-spin" : ""}`}
-              style={{ fontSize: "16px" }}
-            >
-              refresh
-            </span>
-          </button>
+            aria-label="Refresh all"
+          />
         </div>
       </div>
 
@@ -1297,19 +1292,14 @@ export default function ProviderLimits() {
                       );
                     })()}
                     <Tooltip text="Refresh quota">
-                      <button
-                        type="button"
+                      <RefreshButton
+                        busy={isLoading}
                         onClick={() => refreshProvider(conn.id, conn.provider)}
                         disabled={isLoading || rowBusy}
                         aria-label="Refresh quota"
+                        iconClassName="text-[18px] text-text-muted"
                         className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-50"
-                      >
-                        <span
-                          className={`material-symbols-outlined text-[18px] text-text-muted ${isLoading ? "animate-spin" : ""}`}
-                        >
-                          refresh
-                        </span>
-                      </button>
+                      />
                     </Tooltip>
                     <Tooltip text="Edit connection">
                       <button

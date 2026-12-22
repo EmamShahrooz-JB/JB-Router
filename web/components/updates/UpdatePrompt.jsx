@@ -4,6 +4,7 @@ import Modal from "@/shared/components/Modal";
 import Button from "@/shared/components/Button";
 import { ExternalLink, formatBytes, formatDateTime } from "../Panels.jsx";
 import OwnerConfirm from "./OwnerConfirm.jsx";
+import ReloadButton from "./ReloadButton.jsx";
 import { ReleaseNotes, RunView, useRun } from "./RunView.jsx";
 import { ACTIVE_STATUSES, dismissUpdate, installUpdate, loadUpdateStatus, setUpdateStatus, useUpdateStatus } from "@/shared/services/updatesClient.js";
 
@@ -64,7 +65,7 @@ export function UpdateFlow({ isOpen, onClose, release, installed, readiness, ini
           ) : (
             <>
               <Button variant="ghost" onClick={() => { onClose(); navigate("/dashboard/versions"); }}>Version Management</Button>
-              {succeeded ? <Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Reload dashboard</Button> : <Button variant="primary" onClick={onClose}>Close</Button>}
+              {succeeded ? <ReloadButton /> : <Button variant="primary" onClick={onClose}>Close</Button>}
             </>
           )
         }

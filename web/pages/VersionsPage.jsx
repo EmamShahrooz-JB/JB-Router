@@ -4,6 +4,7 @@ import Button from "@/shared/components/Button";
 import { Skeleton } from "../components/Loaders.jsx";
 import { Panel, Row, Pill, ExternalLink, formatAgo, formatBytes, formatDateTime } from "../components/Panels.jsx";
 import OwnerConfirm from "../components/updates/OwnerConfirm.jsx";
+import ReloadButton from "../components/updates/ReloadButton.jsx";
 import { UpdateFlow } from "../components/updates/UpdatePrompt.jsx";
 import { RunStatusPill, RunView, useRun } from "../components/updates/RunView.jsx";
 import {
@@ -273,7 +274,7 @@ function RunModal({ runId, onClose, onFinished }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>{active ? "Hide" : "Close"}</Button>
-          {changedCode ? <Button variant="primary" icon="refresh" onClick={() => window.location.reload()}>Reload dashboard</Button> : null}
+          {changedCode ? <ReloadButton /> : null}
         </>
       }
     >

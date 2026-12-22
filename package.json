@@ -1,6 +1,6 @@
 {
   "name": "jb-router",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "description": "JB-Router — AI routing gateway and dashboard for Cloudflare Workers",

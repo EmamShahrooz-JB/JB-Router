@@ -181,10 +181,11 @@
 .jb-card-hover:active { scale: 0.985; }
 
 /* ---------- Buttons ---------- */
-/* The icon leans in under the pointer (not the loading spinner, which rotates). */
-.jb-btn > .material-symbols-outlined:not(.animate-spin) { transition: transform var(--jb-dur) var(--jb-ease-spring); }
+/* The icon leans in under the pointer (not the loading spinner, which rotates,
+   and not refresh arrows, which have their own motion below). */
+.jb-btn > .material-symbols-outlined:not(.animate-spin):not(.jb-refresh-icon) { transition: transform var(--jb-dur) var(--jb-ease-spring); }
 @media (hover: hover) {
-  .jb-btn:hover:not(:disabled) > .material-symbols-outlined:not(.animate-spin) { transform: scale(1.16) rotate(-8deg); }
+  .jb-btn:hover:not(:disabled) > .material-symbols-outlined:not(.animate-spin):not(.jb-refresh-icon) { transform: scale(1.16) rotate(-8deg); }
 }
 /* Filled buttons: a band of light crosses the button once on hover. */
 .jb-btn-sheen {
@@ -200,6 +201,61 @@
     transition: background-position 750ms var(--jb-ease-out), background-color 150ms ease-out, transform 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out;
   }
 }
+
+/* ---------- Refresh buttons ---------- */
+/* One behaviour for every "do it again" button (RefreshButton, and Button with
+   a refresh-like icon). data-phase on the button is idle, busy or done.
+   - pointer over it: the arrow makes half a turn and takes the brand colour
+   - pressed: it winds back, like a spring being loaded
+   - busy: it spins with a swing in every turn and a light runs round the edge
+   - done: it overshoots into place and a ring ripples out of the button */
+.jb-refresh-icon { display: inline-block; transition: transform 560ms var(--jb-ease-spring), color var(--jb-dur) ease; }
+@media (hover: hover) {
+  .jb-refresh-btn:hover:not(:disabled) .jb-refresh-icon { transform: rotate(180deg); }
+  .jb-refresh-btn:hover:not(:disabled):not(.jb-btn-sheen) .jb-refresh-icon { color: var(--color-brand-500, #e56a4a); }
+}
+.jb-refresh-btn:active:not(:disabled) .jb-refresh-icon { transform: rotate(-70deg) scale(0.88); transition-duration: 110ms; }
+
+@keyframes jb-refresh-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.jb-refresh-btn[data-phase="busy"] .jb-refresh-icon { animation: jb-refresh-spin 820ms cubic-bezier(0.62, 0.04, 0.3, 0.96) infinite; transition: none; }
+.jb-refresh-btn[data-phase="busy"]:not(.jb-btn-sheen) .jb-refresh-icon { color: var(--color-brand-500, #e56a4a); }
+/* Working, not unavailable: a busy refresh button keeps its full strength. */
+.jb-refresh-btn[data-phase="busy"]:disabled { opacity: 1; cursor: progress; }
+.jb-refresh-btn[data-variant="primary"][data-phase="busy"]:disabled { background-color: #e56a4a; color: #fff; }
+
+@keyframes jb-refresh-settle { 0% { transform: rotate(-220deg) scale(0.7); } 55% { transform: rotate(24deg) scale(1.28); } 80% { transform: rotate(-8deg) scale(0.97); } 100% { transform: none; } }
+.jb-refresh-btn[data-phase="done"] .jb-refresh-icon { animation: jb-refresh-settle 700ms var(--jb-ease-out) backwards; }
+
+/* The light on the edge: a conic gradient shown only in a 2px frame, turned by
+   an animated angle. Browsers without @property show the frame without the turn. */
+@property --jb-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes jb-angle { to { --jb-angle: 360deg; } }
+.jb-refresh-btn[data-phase="busy"], .jb-refresh-btn[data-phase="done"] { position: relative; }
+.jb-refresh-btn[data-phase="busy"]::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--jb-angle), transparent 0deg 190deg, var(--color-brand-500, #e56a4a) 300deg, #ffd9cf 350deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: jb-angle 1.05s linear infinite, jb-fade 200ms ease-out backwards;
+}
+@keyframes jb-refresh-ripple { from { opacity: 0.75; transform: scale(1); } to { opacity: 0; transform: scale(1.55); } }
+.jb-refresh-btn[data-phase="done"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 2px solid var(--color-brand-500, #e56a4a);
+  animation: jb-refresh-ripple 650ms var(--jb-ease-out) both;
+}
+/* Reduced motion: no turning, but "busy" must still be visible. */
+@keyframes jb-busy-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 /* ---------- Switches ---------- */
 /* The thumb stretches while it is held down, like a drop being pressed. */
@@ -246,6 +302,10 @@
   .jb-btn:hover > .material-symbols-outlined { transform: none !important; }
   .jb-btn-sheen { background-image: none; }
   [role="switch"]:active > .jb-toggle-thumb { scale: none; }
+  .jb-refresh-icon { transition: none !important; transform: none !important; }
+  .jb-refresh-btn[data-phase="busy"] .jb-refresh-icon { animation: jb-busy-blink 1.2s ease-in-out infinite !important; }
+  .jb-refresh-btn[data-phase="done"] .jb-refresh-icon { animation: none !important; }
+  .jb-refresh-btn[data-phase="busy"]::before, .jb-refresh-btn[data-phase="done"]::after { display: none; }
   .jb-skeleton { animation: none; }
   .jb-press, .jb-lift, .jb-nav-icon, .jb-collapse, .jb-chevron, .jb-route-progress { transition: none !important; }
   .jb-toast-timer { animation: none; transform: scaleX(0); }

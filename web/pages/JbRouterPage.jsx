@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import BrandMark from "@/shared/components/BrandMark";
+import RefreshButton from "@/shared/components/RefreshButton";
 import { APP_INFO } from "@/shared/constants/appInfo.gen.js";
 import { fetchSystemInfo } from "../lib/session.js";
 import { Skeleton } from "../components/Loaders.jsx";
@@ -44,10 +45,9 @@ function VersionPanel({ version, onCheck, checking }) {
       title="Version"
       icon="deployed_code"
       action={
-        <button type="button" onClick={onCheck} disabled={checking || disabled} className="jb-press jb-focus flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium text-text-main hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10">
-          <span aria-hidden="true" className={`material-symbols-outlined text-[15px] ${checking ? "jb-spin" : ""}`}>refresh</span>
+        <RefreshButton busy={checking} onClick={onCheck} disabled={checking || disabled} iconClassName="text-[15px]" className="jb-press jb-focus flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium text-text-main hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/10">
           {checking ? "Checking…" : "Check now"}
-        </button>
+        </RefreshButton>
       }
     >
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">

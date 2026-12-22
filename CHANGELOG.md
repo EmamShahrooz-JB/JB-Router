@@ -3,6 +3,16 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.2.1
+
+Refresh buttons with a life of their own.
+
+### Changed
+- Every refresh button now behaves the same way: the arrow makes half a turn and takes the brand colour under the pointer, winds back while it is pressed, spins while the work runs with a light travelling round the edge of the button, and settles with a ring rippling outwards when the work is done.
+- This covers "Refresh all" and the per-account refresh on Quota Tracker, "Check now" on the JB-Router and Version Management pages, the provider limit cards, the model availability check, and "Reload dashboard" after an update. Buttons with a sync or restart icon get the same motion.
+- A refresh button that is working stays at full strength instead of fading like an unavailable one.
+- With reduced motion the arrow only blinks while the work runs.
+
 ## 1.2.0
 
 More motion in the dashboard.
