@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useState, useEffect, useRef } from "react";
 import { getDefaultPricing, formatCost } from "open-sse/providers/pricing.js";
 import { useDialogBehavior } from "./Modal";
@@ -96,7 +97,7 @@ export default function PricingModal({ isOpen, onClose, onSave }) {
   const allProviders = Object.keys(pricingData).sort();
   const pricingFields = ["input", "output", "cached", "reasoning", "cache_creation"];
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 lg-scrim" onClick={onClose} aria-hidden="true" />
       <div
@@ -220,6 +221,7 @@ export default function PricingModal({ isOpen, onClose, onSave }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

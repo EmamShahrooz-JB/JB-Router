@@ -21,7 +21,11 @@
   to { opacity: 1; transform: none; }
 }
 @keyframes jb-fade { from { opacity: 0; } to { opacity: 1; } }
-.jb-page-enter { animation: jb-page-in var(--jb-dur-slow) var(--jb-ease-out) both; }
+/* "backwards", not "both": a finished animation that keeps its last frame leaves
+   a transform on the element, and a transformed ancestor becomes the positioning
+   box of every position:fixed descendant. Dialogs were then centred in the page
+   column instead of the screen. */
+.jb-page-enter { animation: jb-page-in var(--jb-dur-slow) var(--jb-ease-out) backwards; }
 .jb-fade-in { animation: jb-fade var(--jb-dur) ease-out both; }
 
 /* Staggered reveal for direct children (cards, list rows). */
@@ -29,7 +33,7 @@
   from { opacity: 0; transform: translate3d(0, 12px, 0); }
   to { opacity: 1; transform: none; }
 }
-.jb-stagger > * { animation: jb-rise var(--jb-dur-slow) var(--jb-ease-out) both; }
+.jb-stagger > * { animation: jb-rise var(--jb-dur-slow) var(--jb-ease-out) backwards; }
 .jb-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .jb-stagger > *:nth-child(2) { animation-delay: 50ms; }
 .jb-stagger > *:nth-child(3) { animation-delay: 100ms; }

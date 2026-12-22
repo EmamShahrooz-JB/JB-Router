@@ -37,6 +37,12 @@
     "run_worker_first": ["/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/codex/*", "/responses", "/systemone", "/skills/*"]
   },
 
+  // Addresses. The custom domain's zone (jb-router.ir) is in the same Cloudflare
+  // account; Cloudflare creates the DNS record and the certificate itself.
+  // workers_dev is set explicitly because adding a route turns it off by default.
+  "routes": [{ "pattern": "admin.jb-router.ir", "custom_domain": true }],
+  "workers_dev": true,
+
   // RouterCore: single-writer state + routing engine (SQLite-backed Durable Object).
   "durable_objects": {
     "bindings": [{ "name": "ROUTER_CORE", "class_name": "RouterCore" }],

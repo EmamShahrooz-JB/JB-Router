@@ -1483,9 +1483,10 @@ export default function ProviderDetailPage() {
       </div>
 
       {providerInfo.deprecated && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
-          <span className="material-symbols-outlined text-[16px] text-yellow-500 mt-0.5 shrink-0">warning</span>
-          <p className="text-xs text-red-600 dark:text-yellow-400 leading-relaxed">{providerInfo.deprecationNotice}</p>
+        <div role="note" className="flex items-start gap-2 px-3 py-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
+          <span className="material-symbols-outlined text-[16px] text-yellow-500 mt-0.5 shrink-0" aria-hidden="true">warning</span>
+          {/* The icon already says "warning"; the text's own emoji would repeat it. */}
+          <p className="min-w-0 flex-1 text-xs text-red-600 dark:text-yellow-400 leading-relaxed">{String(providerInfo.deprecationNotice || "").replace(/^⚠️\s*/u, "")}</p>
         </div>
       )}
 
@@ -2040,7 +2041,7 @@ export default function ProviderDetailPage() {
         onClose={() => setShowAgRiskModal(false)}
         onConfirm={handleAgRiskConfirm}
         title="Risk Notice"
-        message={providerInfo?.deprecationNotice}
+        message={String(providerInfo?.deprecationNotice || "").replace(/^⚠️\s*Risk Notice:\s*/u, "")}
         confirmText="I Understand, Continue"
         cancelText="Cancel"
         variant="danger"

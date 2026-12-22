@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useState, useEffect, useRef } from "react";
 import PropTypes from "prop-types";
 import { Modal, Button } from "@/shared/components";
@@ -343,7 +344,7 @@ export default function XiaomiMimoAuthModal({ isOpen, onSuccess, onClose }) {
         )}
 
         {/* Cluster selection sub-modal */}
-        {showClusterModal && (
+        {showClusterModal && createPortal(
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 lg-scrim fade-in">
             <div role="dialog" aria-modal="true" aria-label="Select account cluster" tabIndex={-1} className="relative w-full max-w-sm lg-glass-strong rounded-[28px] p-5 flex flex-col gap-3.5 lg-materialize">
               <div className="flex items-center justify-between">
@@ -386,7 +387,8 @@ export default function XiaomiMimoAuthModal({ isOpen, onSuccess, onClose }) {
                 Cancel
               </Button>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
       </div>
     </Modal>
