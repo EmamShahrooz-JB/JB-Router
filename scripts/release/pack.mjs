@@ -130,11 +130,18 @@ const manifest = {
     assets: { config: assetConfig },
     vars: wrangler.vars || {},
     codeUpdateStrategy: wrangler.durable_objects?.code_update_strategy || null,
+    // For a first installation (the Deployer): schedules and logging as in wrangler.jsonc.
+    crons: wrangler.triggers?.crons || [],
+    observability: wrangler.observability || null,
   },
   requirements: {
     bindings,
     secrets: [],
     migrationTag: migrations.length ? migrations[migrations.length - 1].tag : "",
+    // Every storage migration in order, so an installer can create the classes or continue from an older tag.
+    migrations,
+    // What a first installation sets and where it checks that the Worker answers.
+    install: { passwordSecret: "INITIAL_PASSWORD", healthPath: "/api/health", versionPath: "/api/version" },
     schemaVersion,
     minInstalledVersion: cfg.updates?.minInstalledVersion || null,
   },

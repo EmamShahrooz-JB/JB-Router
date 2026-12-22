@@ -29,6 +29,8 @@
     "typecheck": "tsc --noEmit -p .",
     "check": "npm test && npm run typecheck && npm run build",
     "deploy": "npm run check && node scripts/deploy.mjs",
+    "deployer:dev": "vite --config deployer/vite.config.js",
+    "deployer:deploy": "node deployer/scripts/deploy.mjs",
     "release:pack": "node scripts/release/pack.mjs",
     "release:sign": "node scripts/release/sign.mjs",
     "release:verify": "node scripts/release/verify.mjs",
@@ -57,6 +59,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.0",
     "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/vazirmatn": "^5.3.1",
     "@tailwindcss/vite": "^4.1.18",
     "@types/node": "^22.20.8",
     "@types/react": "^19.2.0",

@@ -84,6 +84,7 @@ npm run build                    # production build + bundle check, no deploy
 ## Documentation
 
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — first deployment, your own domain, settings kept out of the repository
+- [docs/DEPLOYER.md](docs/DEPLOYER.md) — the Deployer: a website that installs JB-Router on a visitor's own Cloudflare account and manages it afterwards
 - [docs/UPDATES.md](docs/UPDATES.md) — updating from the dashboard, rollback, reports, how releases are signed
 - [docs/SECRETS.md](docs/SECRETS.md) — which secrets exist, how to set, rotate and reset them
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — every configuration variable

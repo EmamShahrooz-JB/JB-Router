@@ -1,0 +1,46 @@
+/**
+ * JB-Router Deployer — Cloudflare Workers configuration.
+ *
+ * NEVER put secrets in this file. The Deployer needs one secret,
+ * DEPLOYER_MASTER_KEY (32 random bytes, base64), and two optional ones for
+ * "Sign in with Cloudflare": CF_OAUTH_CLIENT_ID and CF_OAUTH_CLIENT_SECRET.
+ * See docs/DEPLOYER.md.
+ *
+ * The address of one particular deployment (custom domain, workers.dev off,
+ * PUBLIC_ORIGIN) lives in the git-ignored wrangler.local.json next to this file.
+ */
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "jb-router-deployer",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  // node:crypto (scrypt) for password hashing.
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The single page and its files. Every request goes through the Worker
+  // script first, so plain HTTP is always sent to HTTPS before anything is
+  // served. A missing file comes back as 404, never as the page itself
+  // (a browser would keep that as the stylesheet).
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": true
+  },
+
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // Tenant: one object per Cloudflare account (its own storage).
+  // Lobby: connections under way, attempt counters, the latest release.
+  "durable_objects": {
+    "bindings": [
+      { "name": "TENANT", "class_name": "Tenant" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tenant", "Lobby"] }],
+
+  // Logs hold request paths and error kinds only; never a token or a password.
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
+}

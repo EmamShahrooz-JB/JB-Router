@@ -3,7 +3,7 @@
 // (the full font is ~3.8 MB, the subset ~150 KB). Run: npm run icons:subset
 
 import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import fontverter from "fontverter";
 import * as hb from "harfbuzzjs";
@@ -11,8 +11,11 @@ import subsetFont from "subset-font";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SOURCE_FONT = join(ROOT, "node_modules/material-symbols/material-symbols-outlined.woff2");
-const OUTPUT_FONT = join(ROOT, "src/app/fonts/material-symbols-outlined.woff2");
-const SCAN_DIRS = ["src", "web", "open-sse/providers/registry", "open-sse/config"];
+// The Deployer has its own, smaller subset:
+//   node scripts/build-icon-font.mjs --scan deployer/web --out deployer/web/src/fonts/material-symbols-outlined.woff2
+const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
+const OUTPUT_FONT = join(ROOT, arg("--out") || "src/app/fonts/material-symbols-outlined.woff2");
+const SCAN_DIRS = arg("--scan") ? arg("--scan").split(",") : ["src", "web", "open-sse/providers/registry", "open-sse/config"];
 const FALLBACK_TEXT = "abcdefghijklmnopqrstuvwxyz_0123456789";
 const ICON_CLASS = "material-symbols-outlined";
 
@@ -116,7 +119,7 @@ async function main() {
     throw new Error(`Subset font lost icon ligatures: ${missing.join(", ")}`);
   }
 
-  await mkdir(join(ROOT, "src/app/fonts"), { recursive: true });
+  await mkdir(dirname(OUTPUT_FONT), { recursive: true });
   await writeFile(OUTPUT_FONT, subsetBuffer);
   console.log(
     `Built ${relative(ROOT, OUTPUT_FONT)}: ${icons.size} icons, ${sourceBuffer.length} -> ${subsetBuffer.length} bytes`
