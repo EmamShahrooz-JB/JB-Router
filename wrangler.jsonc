@@ -37,8 +37,16 @@
     "run_worker_first": ["/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/codex/*", "/responses", "/systemone", "/skills/*"]
   },
 
-  // Per-version preview addresses are off: one address is enough.
+  // Address. A fresh deployment is reachable at
+  // https://<name>.<your-subdomain>.workers.dev. To use your own domain, see
+  // docs/DEPLOYMENT.md: settings of one particular deployment live in the
+  // git-ignored wrangler.local.json, never in this file.
+  "workers_dev": true,
   "preview_urls": false,
+
+  // Lets the running code know which Cloudflare version it is (used by the
+  // built-in updater to verify that a new version really took over).
+  "version_metadata": { "binding": "CF_VERSION" },
 
   // RouterCore: single-writer state + routing engine (SQLite-backed Durable Object).
   "durable_objects": {

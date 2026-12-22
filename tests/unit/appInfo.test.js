@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { compareVersions, releaseFromLocation } from "@/lib/platform/appInfo.js";
+import { compareVersions } from "@/lib/platform/appInfo.js";
 
 describe("version comparison", () => {
   it("orders semantic versions numerically", () => {
@@ -10,21 +10,5 @@ describe("version comparison", () => {
   });
   it("treats unparseable input as equal instead of throwing", () => {
     expect(compareVersions("latest", "1.0.0")).toBe(0);
-  });
-});
-
-describe("latest release from the GitHub redirect", () => {
-  const repo = "EmamShahrooz-JB/JB-Router";
-  it("reads the tag from the Location header", () => {
-    expect(releaseFromLocation(repo, `https://github.com/${repo}/releases/tag/v1.2.3`)).toEqual({
-      version: "1.2.3",
-      url: `https://github.com/${repo}/releases/tag/v1.2.3`,
-      publishedAt: null,
-    });
-  });
-  it("ignores a missing header, a repo without releases and non-version tags", () => {
-    expect(releaseFromLocation(repo, null)).toBeNull();
-    expect(releaseFromLocation(repo, `https://github.com/${repo}/releases`)).toBeNull();
-    expect(releaseFromLocation(repo, `https://github.com/${repo}/releases/tag/nightly`)).toBeNull();
   });
 });

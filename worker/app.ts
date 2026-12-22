@@ -21,6 +21,14 @@ export async function bootApplication(): Promise<void> {
   await bootPlatformServices();
   // In-process dispatch for server → self calls (never leaves the isolate).
   (getRuntime() as { internalFetch?: unknown }).internalFetch = internalFetch;
+  // Remember which Cloudflare version this build is, and resume an update or
+  // rollback that was waiting for this code to take over.
+  try {
+    const { onBoot } = await import("../src/lib/updater/engine.js");
+    await onBoot();
+  } catch (error) {
+    console.warn("[boot] updater state not restored:", error instanceof Error ? error.message : "unknown");
+  }
 }
 
 function withQueuedCookies(response: Response, scope: RequestScope): Response {
@@ -58,7 +66,8 @@ async function dispatch(request: Request, pathname: string): Promise<Response> {
 export async function handleAppRequest(rawRequest: Request): Promise<Response> {
   const request = decorateRequest(rawRequest);
   const url = request.nextUrl;
-  setRequestMeta({ origin: url.origin, colo: request.headers.get(HEADER_COLO) ?? undefined });
+  // Internal probes (watchdog, cron) use a placeholder host: not a public origin.
+  if (url.hostname !== "jb-router.internal") setRequestMeta({ origin: url.origin, colo: request.headers.get(HEADER_COLO) ?? undefined });
 
   const scope: RequestScope = { request, setCookies: [] };
   return requestScope.run(scope, async () => {

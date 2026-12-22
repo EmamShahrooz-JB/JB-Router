@@ -3,6 +3,35 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.0
+
+Updates can now be installed from the dashboard, with the owner's confirmation, and undone.
+
+### Added
+- Update dialog after sign-in when a newer release exists, with the release notes and two choices: Update now or Not now.
+- One-click update: downloads the release, verifies it, takes a snapshot of your data, publishes the new version and checks it.
+- Automatic rollback to the previous version when the new one fails its health check, plus an edge watchdog for a version too broken to check itself.
+- Version Management page: installed and latest version, version history with rollback, update reports, data snapshots and the audit log.
+- A written report after every update and rollback: versions, duration, each step, health and service checks, what changed, and the exact error on failure.
+- Audit log of who approved, postponed or was refused an update or rollback, and when.
+- Release workflow that builds, signs and publishes each tagged version.
+- `wrangler.local.json` for settings that belong to one deployment, such as a custom domain.
+
+### Changed
+- "Latest version" now means the newest release whose signature this installation could verify.
+- The Deploy workflow runs only when started by hand.
+- The repository no longer contains the address of any particular deployment. `wrangler.jsonc` publishes to `workers.dev` unless you add your own domain in `wrangler.local.json`.
+
+### Security
+- Releases are signed with Ed25519. The dashboard installs a release only if the signature matches the key built into the installation and every file matches its SHA-256 digest.
+- Installing, rolling back and restoring data ask for the dashboard password again and share the sign-in lockout.
+- The Cloudflare token used for publishing stays in the Worker as a secret and never reaches the browser, the database or the logs.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.0.0
 
 First release of JB-Router: a Cloudflare Workers port of

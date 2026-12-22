@@ -14,6 +14,7 @@ It is a Cloudflare Workers port of [9router](https://github.com/decolua/9router)
 - A dashboard for providers, API keys, combos, CLI tool setup, logs and settings
 - Password login with lockout, optional OIDC single sign-on
 - A **JB-Router** page that shows the live state of the deployment, and an **About** page
+- Signed one-click updates with automatic rollback, and a **Version Management** page
 
 ## Requirements
 
@@ -32,7 +33,7 @@ npx wrangler secret put INITIAL_PASSWORD   # the dashboard password; choose a lo
 npm run deploy
 ```
 
-`npm run deploy` runs the tests, builds the dashboard and the Worker, checks the bundle, and publishes. Wrangler prints the address, for example `https://jb-router.<your-subdomain>.workers.dev`.
+`npm run deploy` runs the tests, builds the dashboard and the Worker, checks the bundle, and publishes. Wrangler prints the address, `https://jb-router.<your-subdomain>.workers.dev`.
 
 Open that address, sign in with the password you set, then:
 
@@ -40,7 +41,13 @@ Open that address, sign in with the password you set, then:
 2. **Endpoint & Key** → create an API key.
 3. **CLI Tools** → copy the ready-made configuration for your tool.
 
-To deploy from GitHub instead, add the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the workflow in `.github/workflows/deploy.yml` deploys every push to `main`. Set `INITIAL_PASSWORD` once with `wrangler secret put` — it is never stored in the repository.
+To use your own domain, or to keep any other setting of your deployment out of the repository, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Updating
+
+When a new release is published, the dashboard shows what changed and offers **Update now** or **Not now**. Nothing is installed without your confirmation and your password. Each release is signed; the dashboard verifies the signature and the checksum of every file, takes a snapshot of your data, publishes the new version, checks it, and returns to the previous version by itself if a check fails. **Version Management** lists every version, lets you roll back, and keeps a report of each update.
+
+This needs a Cloudflare API token stored as a secret, set up once: [docs/UPDATES.md](docs/UPDATES.md). Without it you still get the notification and can update with `git pull && npm install && npm run deploy`.
 
 ## Use it
 
@@ -69,6 +76,8 @@ npm run build                    # production build + bundle check, no deploy
 
 ## Documentation
 
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — first deployment, your own domain, settings kept out of the repository
+- [docs/UPDATES.md](docs/UPDATES.md) — updating from the dashboard, rollback, reports, how releases are signed
 - [docs/SECRETS.md](docs/SECRETS.md) — which secrets exist, how to set, rotate and reset them
 - [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — every configuration variable
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the Worker, the Durable Object and the dashboard fit together

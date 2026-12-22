@@ -36,5 +36,6 @@ export const routes = createRoutes([
   dash("/settings/pricing", lazy(() => import("@/app/(dashboard)/dashboard/settings/pricing/page.js"))),
   dash("/profile", lazy(() => import("@/app/(dashboard)/dashboard/profile/page.js"))),
   dash("/jb-router", lazy(() => import("./pages/JbRouterPage.jsx"))),
+  dash("/versions", lazy(() => import("./pages/VersionsPage.jsx"))),
   dash("/about", lazy(() => import("./pages/AboutPage.jsx"))),
 ]);

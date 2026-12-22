@@ -9,6 +9,7 @@ import { APP_CONFIG } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
 import useSettingsStore from "@/store/settingsStore";
 import BrandMark from "./BrandMark";
+import { useUpdateStatus } from "@/shared/services/updatesClient.js";
 
 const VISIBLE_MEDIA_KINDS = ["embedding", "image", "video", "tts", "stt", "systemone"];
 // Combined entry: webSearch + webFetch share one page at /dashboard/media-providers/web
@@ -34,6 +35,7 @@ const systemItems = [
 
 const aboutItems = [
   { href: "/dashboard/jb-router", label: "JB-Router", icon: "hub" },
+  { href: "/dashboard/versions", label: "Version Management", icon: "history" },
   { href: "/dashboard/about", label: "About", icon: "info" },
 ];
 
@@ -86,7 +88,8 @@ export default function Sidebar({ onClose }) {
   const onMediaPage = pathname.startsWith("/dashboard/media-providers");
   const [mediaOpen, setMediaOpen] = useState(onMediaPage);
   const [flags, setFlags] = useState({});
-  const [update, setUpdate] = useState(null);
+  const updateStatus = useUpdateStatus({ delayMs: 1500 });
+  const update = updateStatus?.available ? updateStatus.release : null;
 
   useEffect(() => {
     let active = true;
@@ -102,17 +105,6 @@ export default function Sidebar({ onClose }) {
   }, [onMediaPage]);
 
   // Release check runs in the background; it must never block the UI.
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      fetch("/api/version")
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => { if (active && data?.hasUpdate) setUpdate(data); })
-        .catch(() => {});
-    }, 2500);
-    return () => { active = false; clearTimeout(timer); };
-  }, []);
-
   const isActive = (href) => {
     if (href === "/dashboard/endpoint") {
       return pathname === "/dashboard" || pathname.startsWith("/dashboard/endpoint");
@@ -133,12 +125,12 @@ export default function Sidebar({ onClose }) {
         </Link>
         {update && (
           <Link
-            href="/dashboard/jb-router"
+            href="/dashboard/versions"
             onClick={onClose}
             className="jb-fade-in jb-focus flex items-center gap-2 rounded-[12px] border border-green-500/25 bg-green-500/10 px-2.5 py-1.5 text-[11px] font-medium text-green-700 dark:text-green-400 hover:bg-green-500/15 transition-colors"
           >
             <span aria-hidden="true" className="material-symbols-outlined text-[14px]">upgrade</span>
-            <span className="truncate">Update available: v{update.latestVersion}</span>
+            <span className="truncate">Update available: v{update.version}</span>
           </Link>
         )}
       </div>
@@ -198,7 +190,7 @@ export default function Sidebar({ onClose }) {
               active={isActive(item.href)}
               onClose={onClose}
               badge={
-                item.href === "/dashboard/jb-router" && update ? (
+                item.href === "/dashboard/versions" && update ? (
                   <span className="ml-auto size-1.5 rounded-full bg-green-500 text-green-500 jb-live-dot" aria-label="Update available" />
                 ) : null
               }

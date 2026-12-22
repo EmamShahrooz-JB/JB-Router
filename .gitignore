@@ -26,3 +26,10 @@ src/shared/constants/appInfo.gen.js
 coverage/
 .vscode/
 .idea/
+
+# deployment-specific settings (custom domain etc.) — never commit
+wrangler.local.json
+wrangler.generated.json
+
+# release output
+release/

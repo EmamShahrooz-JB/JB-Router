@@ -1,6 +1,6 @@
 {
   "name": "jb-router",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "JB-Router — AI routing gateway and dashboard for Cloudflare Workers",
@@ -27,7 +27,10 @@
     "build": "npm run gen && npm run build:web && npm run build:worker",
     "test": "npm run gen && vitest run",
     "check": "npm test && npm run build",
-    "deploy": "npm run check && wrangler deploy",
+    "deploy": "npm run check && node scripts/deploy.mjs",
+    "release:pack": "node scripts/release/pack.mjs",
+    "release:sign": "node scripts/release/sign.mjs",
+    "release:verify": "node scripts/release/verify.mjs",
     "logs": "wrangler tail"
   },
   "dependencies": {

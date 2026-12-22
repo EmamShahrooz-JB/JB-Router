@@ -22,6 +22,7 @@ import {
 } from "./env";
 import { applyApiSecurityHeaders, jsonError, arrivedOverPlainHttp, requireHttps } from "./http";
 import { rewriteGatewayPath } from "./rewrites";
+import { investigate } from "./watchdog";
 
 export { RouterCore } from "./core";
 
@@ -51,6 +52,15 @@ function buildCoreRequest(request: Request, url: URL, originalPath: string): Req
     // Required by workerd when forwarding a streaming body.
     ...(request.body ? { duplex: "half" } : {}),
   } as RequestInit);
+}
+
+/** Minimal liveness probe of RouterCore, used by the watchdog. */
+function coreProbe(env: Env): () => Promise<boolean> {
+  return async () => {
+    const response = await coreStub(env).fetch(new Request("https://jb-router.internal/api/health", { headers: { [HEADER_ORIGINAL_PATH]: "/api/health" } }));
+    await response.body?.cancel();
+    return response.status === 200;
+  };
 }
 
 const SKILL_URL_TOKEN = "__JB_ROUTER_URL__";
@@ -84,7 +94,7 @@ async function serveSkill(request: Request, env: Env, url: URL): Promise<Respons
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     // Passwords and API keys must never travel unencrypted.
     if (arrivedOverPlainHttp(request)) return applyApiSecurityHeaders(requireHttps(request, url));
@@ -100,10 +110,14 @@ export default {
 
     try {
       const response = await coreStub(env).fetch(buildCoreRequest(request, url, originalPath));
+      // A 5xx may be an upstream provider's answer or a broken RouterCore; the
+      // watchdog probes RouterCore itself before it concludes anything.
+      if (response.status >= 500) ctx.waitUntil(investigate(env, coreProbe(env)));
       return applyApiSecurityHeaders(response);
     } catch (error) {
       // Never leak internals; details go to the (private) Worker logs only.
       console.error("[edge] RouterCore request failed:", error instanceof Error ? error.message : "unknown error");
+      ctx.waitUntil(investigate(env, coreProbe(env)));
       return applyApiSecurityHeaders(jsonError(503, "Service temporarily unavailable", "core_unavailable"));
     }
   },
@@ -117,8 +131,14 @@ export default {
     ctx.waitUntil(
       coreStub(env)
         .fetch(request)
-        .then((r) => r.body?.cancel())
-        .catch((error) => console.error("[edge] cron dispatch failed:", error instanceof Error ? error.message : error)),
+        .then(async (r) => {
+          await r.body?.cancel();
+          if (r.status >= 500) await investigate(env, coreProbe(env));
+        })
+        .catch(async (error) => {
+          console.error("[edge] cron dispatch failed:", error instanceof Error ? error.message : error);
+          await investigate(env, coreProbe(env));
+        }),
     );
   },
 } satisfies ExportedHandler<Env>;

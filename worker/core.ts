@@ -14,6 +14,7 @@ import { DurableObject } from "cloudflare:workers";
 import { installRuntime } from "../src/lib/platform/runtime.js";
 import { handleAppRequest, bootApplication } from "./app";
 import { runScheduledJobs, JOB_TICK_MS } from "../src/lib/platform/jobs.js";
+import { runUpdaterTick } from "../src/lib/updater/engine.js";
 import type { Env } from "./env";
 import { jsonError } from "./http";
 
@@ -27,6 +28,14 @@ export class RouterCore extends DurableObject<Env> {
       env,
       // Durable Objects stay alive while work is pending; waitUntil is kept for clarity.
       waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise),
+      // Point-in-time recovery of the SQLite database (owner action, see
+      // src/lib/updater). The object restarts and comes back with the old data.
+      restoreToBookmark: async (bookmark: string) => {
+        const undoBookmark = await ctx.storage.onNextSessionRestoreBookmark(bookmark);
+        // Let the response that reports the restore leave before the restart.
+        setTimeout(() => ctx.abort("restoring database to an earlier point in time"), 250);
+        return { undoBookmark };
+      },
     });
     // No request is delivered until boot (schema migration, secrets bootstrap) finished.
     this.ready = ctx.blockConcurrencyWhile(async () => {
@@ -59,13 +68,23 @@ export class RouterCore extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    // An update or rollback in progress is advanced first and may ask to be
+    // called again sooner than the regular job tick.
+    let next: number | null = null;
+    try {
+      await this.ready;
+      next = await runUpdaterTick();
+    } catch (error) {
+      console.error("[core] updater tick failed:", error instanceof Error ? error.message : "unknown");
+      next = 15_000;
+    }
     try {
       await this.ready;
       await runScheduledJobs();
     } catch (error) {
       console.error("[core] scheduled jobs failed:", error instanceof Error ? error.message : "unknown");
     } finally {
-      await this.ctx.storage.setAlarm(Date.now() + JOB_TICK_MS);
+      await this.ctx.storage.setAlarm(Date.now() + Math.min(JOB_TICK_MS, next ?? JOB_TICK_MS));
     }
   }
 }

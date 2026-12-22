@@ -10,7 +10,8 @@ async function getStorageStats() {
   try {
     const db = await getAdapter();
     const count = (table) => db.get(`SELECT COUNT(*) AS n FROM ${table}`)?.n ?? 0;
-    const schema = db.get(`SELECT value FROM _meta WHERE key = 'schemaVersion'`)?.value ?? null;
+    // appliedSchemaVersion is the table layout (SCHEMA_VERSION); schemaVersion counts data migrations.
+    const schema = (db.get(`SELECT value FROM _meta WHERE key = 'appliedSchemaVersion'`) ?? db.get(`SELECT value FROM _meta WHERE key = 'schemaVersion'`))?.value ?? null;
     return {
       schemaVersion: schema ? Number(schema) || schema : null,
       providerConnections: count("providerConnections"),

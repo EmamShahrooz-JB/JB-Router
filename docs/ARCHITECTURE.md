@@ -59,9 +59,20 @@ The first deploy to a new account needs a few seconds before the Durable Object 
 
 ## Addresses and HTTPS
 
-The Worker answers at its `workers.dev` address, or at your own domain when you configure one. Per-version preview addresses are switched off (`preview_urls`).
+A fresh deployment answers at its `workers.dev` address. Your own domain, and turning `workers.dev` off, belong in the git-ignored `wrangler.local.json` (see [DEPLOYMENT.md](DEPLOYMENT.md)); the repository holds no address of any particular deployment. Per-version preview addresses are switched off (`preview_urls`).
 
 Plain HTTP is not served. The API redirects reads to HTTPS and refuses writes with `403 https_required`; the dashboard page moves itself to HTTPS before it loads. Local development over `http://localhost` is unaffected.
+
+## Updates and rollback
+
+The updater (`src/lib/updater`) never replaces running code itself. It asks Cloudflare to do it, through the same public API `wrangler deploy` uses, with a token the owner stored as a secret.
+
+1. **Release.** The Release workflow packs the built Worker module and every static file into one gzip bundle, writes a manifest with the SHA-256 of each file, and signs the manifest with Ed25519. The public key is compiled into every build (`jb.config.json` → `releaseKeys`).
+2. **Run.** An update is a row in `updateRuns` that the Durable Object alarm advances step by step: download, verify, compatibility, snapshot, upload, publish. Each step is saved before the next begins, so a restart resumes instead of repeating.
+3. **Hand-over.** Publishing restarts the Durable Object on the new code. The run is in the database, so the *new* version picks it up, sees from the `CF_VERSION` binding that it is the version the run expected, and checks itself. On failure it publishes the previous version again.
+4. **Watchdog.** `worker/watchdog.ts` lives in the stateless outer Worker. When the Durable Object errors, it probes it three times and, if the newest deployment carries the updater's marker and is 75 seconds to 30 minutes old, publishes the version named in that marker. It needs nothing from the database, so it works when the application cannot start.
+
+Secrets and variables are inherited by name when a version is uploaded; their values never pass through the updater. See [UPDATES.md](UPDATES.md) for the owner's view.
 
 ## Build rules
 

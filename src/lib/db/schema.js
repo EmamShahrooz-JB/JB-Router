@@ -3,7 +3,7 @@
 // pre-change safety backup in migrate.js: when the stored version is lower,
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -162,6 +162,60 @@ export const TABLES = {
       "CREATE INDEX IF NOT EXISTS idx_rd_model ON requestDetails(model)",
       "CREATE INDEX IF NOT EXISTS idx_rd_conn ON requestDetails(connectionId)",
     ],
+  },
+  // ── Updates, rollbacks and their audit trail (src/lib/updater) ──────────
+  updateRuns: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      kind: "TEXT NOT NULL",
+      status: "TEXT NOT NULL",
+      fromVersion: "TEXT",
+      toVersion: "TEXT",
+      startedAt: "TEXT NOT NULL",
+      finishedAt: "TEXT",
+      updatedAt: "TEXT NOT NULL",
+      data: "TEXT NOT NULL",
+    },
+    indexes: ["CREATE INDEX IF NOT EXISTS idx_updateRuns_started ON updateRuns(startedAt DESC)"],
+  },
+  deployedVersions: {
+    columns: {
+      cfVersionId: "TEXT PRIMARY KEY",
+      appVersion: "TEXT",
+      commitSha: "TEXT",
+      source: "TEXT NOT NULL",
+      createdAt: "TEXT NOT NULL",
+      data: "TEXT NOT NULL",
+    },
+  },
+  updateBackups: {
+    columns: {
+      id: "TEXT PRIMARY KEY",
+      createdAt: "TEXT NOT NULL",
+      bookmark: "TEXT",
+      data: "TEXT NOT NULL",
+    },
+  },
+  updateBackupChunks: {
+    columns: {
+      backupId: "TEXT NOT NULL",
+      seq: "INTEGER NOT NULL",
+      chunk: "TEXT NOT NULL",
+    },
+    primaryKey: "PRIMARY KEY (backupId, seq)",
+  },
+  auditLog: {
+    columns: {
+      id: "INTEGER PRIMARY KEY AUTOINCREMENT",
+      at: "TEXT NOT NULL",
+      actor: "TEXT NOT NULL",
+      action: "TEXT NOT NULL",
+      target: "TEXT",
+      outcome: "TEXT NOT NULL",
+      ip: "TEXT",
+      data: "TEXT",
+    },
+    indexes: ["CREATE INDEX IF NOT EXISTS idx_auditLog_at ON auditLog(at DESC)"],
   },
 };
 

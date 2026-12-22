@@ -14,5 +14,11 @@
     "license": "MIT",
     "basedOnVersion": "0.6.3",
     "basedOnCommit": "44e0aa4ffabc1ea8665b12a5de2a5bfb127a9cfd"
-  }
+  },
+  "releaseKeys": [
+    {
+      "id": "jb-release-2026-12",
+      "publicKey": "hrgcZKX/U+UGp4APPjoWqxSLluYtLtYXgoTgHxUKsnQ="
+    }
+  ]
 }

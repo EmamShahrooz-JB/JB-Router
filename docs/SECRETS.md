@@ -57,6 +57,16 @@ npx wrangler secret put GOOGLE_AI_PLAN_CLIENT_SECRET
 
 The upstream project publishes the client it uses in `open-sse/providers/registry/google-ai-plan.js` of [decolua/9router](https://github.com/decolua/9router).
 
+## Optional: updates from the dashboard
+
+| Name | Purpose |
+|---|---|
+| `CLOUDFLARE_DEPLOY_TOKEN` | Lets JB-Router publish a new version of itself and roll back. Create a custom Cloudflare API token with the single permission **Account → Workers Scripts → Edit**, limited to your account. |
+
+The token is read only inside the Worker. It is never sent to the browser, stored in the database or written to logs, reports or the audit log. To rotate it, create a new token, run `wrangler secret put CLOUDFLARE_DEPLOY_TOKEN`, and delete the old token in the Cloudflare dashboard. Details: [UPDATES.md](UPDATES.md).
+
+The key that signs releases is not a secret of your deployment. Your installation holds only its public half.
+
 ## Lost password
 
 1. `npx wrangler secret put INITIAL_PASSWORD` — choose the new password.

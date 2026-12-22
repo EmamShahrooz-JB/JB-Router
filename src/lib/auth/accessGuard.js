@@ -37,7 +37,7 @@ const PUBLIC_API_PATHS = [
 const GATEWAY_PREFIXES = ["/api/v1", "/api/v1beta"];
 
 /** Always require a real session, even when login has been disabled. */
-const ALWAYS_SESSION = ["/api/settings/database"];
+const ALWAYS_SESSION = ["/api/settings/database", "/api/updates"];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 

@@ -26,6 +26,13 @@ export interface Env {
   DEPLOYMENT_ID?: string;
   /** Change to a new value to discard the stored dashboard password once. */
   PASSWORD_RESET_NONCE?: string;
+  /**
+   * Optional: Cloudflare API token with "Workers Scripts: Edit" on this account.
+   * Lets the owner install signed releases and roll back from the dashboard.
+   */
+  CLOUDFLARE_DEPLOY_TOKEN?: string;
+  /** Optional: GitHub token, only to lift API rate limits of the update check. */
+  GITHUB_TOKEN?: string;
 
   // ── Vars ───────────────────────────────────────────────────────────────
   /** Public origin override, e.g. https://router.example.com */
@@ -38,6 +45,12 @@ export interface Env {
   REQUEST_DETAILS_RETENTION_DAYS?: string;
   /** owner/repo used by the update check ("off" disables it). */
   UPDATE_CHECK_REPO?: string;
+  /** Account that owns this Worker (needed for one-click updates). Not a secret. */
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  /** Name of this Worker when it is not the default "jb-router". */
+  CLOUDFLARE_SCRIPT_NAME?: string;
+  /** Version metadata binding: tells the code which Cloudflare version it is. */
+  CF_VERSION?: { id: string; tag: string; timestamp: string };
   /** "true" forces the Secure cookie attribute even when the origin looks like http. */
   AUTH_COOKIE_SECURE?: string;
   /** "off" disables the daily models.dev catalog sync. */

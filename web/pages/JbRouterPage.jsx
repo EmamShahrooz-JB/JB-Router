@@ -62,17 +62,15 @@ function VersionPanel({ version, onCheck, checking }) {
         <div className="pb-1"><Pill tone={state.tone} icon={state.icon}>{state.text}</Pill></div>
       </div>
 
-      {version.hasUpdate && (
-        <div className="jb-fade-in mt-4 rounded-[14px] border border-green-500/25 bg-green-500/5 p-3 text-sm">
-          <p className="font-medium text-text-main">How to update</p>
-          <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-xs text-text-muted">
-            <li>Pull the new release into your copy of the repository.</li>
-            <li>Run <code className="font-mono text-text-main">npm install</code>, then <code className="font-mono text-text-main">npm run deploy</code>.</li>
-            <li>Your data stays in place: it lives in the Durable Object, not in the code.</li>
-          </ol>
-          {version.releaseUrl && <p className="mt-2 text-xs"><ExternalLink href={version.releaseUrl}>Release notes</ExternalLink></p>}
-        </div>
-      )}
+      <div className="jb-fade-in mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border/60 p-3 text-sm">
+        <p className="min-w-0 text-xs text-text-muted">
+          {version.hasUpdate ? "Read what changed and install it when you are ready. Nothing is installed without your confirmation." : "Install updates, go back to an earlier version and read update reports."}
+        </p>
+        <Link href="/dashboard/versions" className="jb-press jb-focus flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium text-text-main hover:bg-black/5 dark:hover:bg-white/10">
+          <span aria-hidden="true" className="material-symbols-outlined text-[15px]">history</span>
+          Version Management
+        </Link>
+      </div>
 
       <dl className="mt-3">
         <Row label="Last checked">{disabled ? "—" : `${formatAgo(version.checkedAt)}`}</Row>

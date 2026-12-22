@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { ThemeProvider } from "@/shared/components/ThemeProvider";
 import { RuntimeI18nProvider } from "@/i18n/RuntimeI18nProvider";
 import DashboardLayout from "@/shared/components/layouts/DashboardLayout";
@@ -9,6 +9,8 @@ import { routes } from "./routes.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import { PageSkeleton, BrandLoader } from "./components/Loaders.jsx";
 import RouteProgress from "./components/RouteProgress.jsx";
+
+const UpdatePrompt = lazy(() => import("./components/updates/UpdatePrompt.jsx"));
 
 /** Catches render errors (and notFound() signals) so one page can't blank the app. */
 class PageBoundary extends Component {
@@ -143,6 +145,9 @@ function Shell({ route, pathname }) {
         <DashboardLayout>
           <Page route={route} pathname={pathname} />
         </DashboardLayout>
+        <Suspense fallback={null}>
+          <UpdatePrompt />
+        </Suspense>
       </AuthGate>
     );
   }

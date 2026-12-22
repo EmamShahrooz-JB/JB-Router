@@ -23,6 +23,15 @@ function git(cmd) {
   }
 }
 
+/** Worker name from wrangler.jsonc (the default script the updater targets). */
+function wranglerName() {
+  try {
+    return /"name"\s*:\s*"([^"]+)"/.exec(readFileSync(join(root, "wrangler.jsonc"), "utf8"))?.[1] || "jb-router";
+  } catch {
+    return "jb-router";
+  }
+}
+
 const info = {
   name: cfg.name,
   shortName: cfg.shortName,
@@ -36,6 +45,9 @@ const info = {
   repository: cfg.repository,
   platform: cfg.platform,
   upstream: cfg.upstream,
+  // Public keys that may sign a release this build will install (see docs/UPDATES.md).
+  releaseKeys: Array.isArray(cfg.releaseKeys) ? cfg.releaseKeys : [],
+  workerName: wranglerName(),
   commit: process.env.JB_BUILD_COMMIT || git("rev-parse --short HEAD") || "",
   buildTime: process.env.JB_BUILD_TIME || new Date().toISOString(),
 };

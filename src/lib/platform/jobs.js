@@ -61,6 +61,17 @@ const JOBS = [
     },
   },
   {
+    id: "update-check",
+    everyMs: 6 * HOUR,
+    async run() {
+      // Looks for a newer signed release and for new commits on the default
+      // branch. It only records what it finds: installing needs the owner.
+      const { getUpdateStatus } = await import("@/lib/updater/check.js");
+      const status = await getUpdateStatus({ force: true });
+      return { state: status.releaseState, available: status.available };
+    },
+  },
+  {
     id: "model-catalog-sync",
     everyMs: DAY,
     async run() {
