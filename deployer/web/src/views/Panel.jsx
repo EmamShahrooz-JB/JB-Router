@@ -14,9 +14,9 @@ function newer(a, b) {
   return false;
 }
 
-function Head({ icon, title, children }) {
+function Head({ icon, title, children, wrap = false }) {
   return (
-    <div className="mb-4 flex items-center gap-3">
+    <div className={`mb-4 flex items-center gap-3 ${wrap ? "flex-wrap" : ""}`}>
       <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-primary/12 text-primary-hover dark:text-brand-200">
         <Icon name={icon} />
       </span>
@@ -124,14 +124,14 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
 
   return (
     <div className="grid grid-cols-1 gap-5">
-      <div className="view-enter flex flex-wrap items-end justify-between gap-3">
+      <div className="view-enter flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-extrabold sm:text-3xl">{t("panel.title")}</h1>
-          <p className="truncate text-text-muted" dir="auto">
-            {panel.account.name}
+          <p className="text-sm text-text-muted [overflow-wrap:anywhere] sm:text-base">
+            <bdi>{panel.account.name}</bdi>
           </p>
         </div>
-        <a className="btn btn-primary" href={config.url} target="_blank" rel="noopener noreferrer">
+        <a className="btn btn-primary max-sm:w-full" href={config.url} target="_blank" rel="noopener noreferrer">
           <Icon name="open_in_new" size={20} /> {t("panel.open")}
         </a>
       </div>
@@ -162,7 +162,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
               <span className="live-dot" data-state={live} />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold">{t(`status.${live}`)}</div>
-                <a className="link ltr block truncate text-start text-sm" href={config.url} target="_blank" rel="noopener noreferrer">
+                <a className="link ltr block text-start text-sm [overflow-wrap:anywhere] sm:truncate" href={config.url} target="_blank" rel="noopener noreferrer">
                   {config.url}
                 </a>
               </div>
@@ -214,7 +214,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
               {latest.summary && <div className="mt-0.5 text-sm" dir="auto">{latest.summary}</div>}
             </Note>
           )}
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="actions mt-4">
             {hasUpdate && (
               <Button icon="upgrade" onClick={() => setDialog("update")} disabled={!connection}>
                 {t("version.install", { version: latest.version })}
@@ -235,11 +235,11 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
             <span className="chip">{t(config.mode === "custom" ? "domain.custom" : "domain.workersDev")}</span>
           </Head>
           <div className="lg-inset flex items-center gap-2 rounded-2xl py-2 ps-4 pe-2">
-            <span className="ltr min-w-0 flex-1 truncate text-start font-mono text-sm font-semibold">{config.url.replace("https://", "")}</span>
+            <span className="ltr min-w-0 flex-1 py-1.5 text-start font-mono text-sm font-semibold [overflow-wrap:anywhere] sm:truncate">{config.url.replace("https://", "")}</span>
             <CopyButton value={config.url} />
           </div>
           <p className="mt-3 text-sm text-text-muted">{t(config.mode === "custom" ? "domain.customBody" : "domain.workersDevBody")}</p>
-          <div className="mt-4">
+          <div className="actions mt-4">
             <Button variant="ghost" icon="swap_horiz" onClick={() => setDialog("address")} disabled={!connection}>
               {t("domain.change")}
             </Button>
@@ -262,7 +262,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
           <p className="mt-3 flex items-start gap-2 text-sm text-text-muted">
             <Icon name="encrypted" size={18} className="mt-1" /> {t("connection.safety")}
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="actions mt-4">
             <Button variant="ghost" icon="key" onClick={() => setDialog("replace")}>
               {t(connection ? "connection.replace" : "connection.connect")}
             </Button>
@@ -282,7 +282,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
             <Fact label={t("security.spaceCreated")}>{fmt.dateTime(panel.account.createdAt)}</Fact>
           </dl>
           <p className="mt-3 text-sm text-text-muted">{t("security.body")}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="actions mt-4">
             <Button variant="ghost" icon="password" onClick={() => setDialog("password")}>
               {t("security.change")}
             </Button>
@@ -294,10 +294,10 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
 
         {/* History */}
         <Card className="lg:col-span-2">
-          <Head icon="history" title={t("history.title")}>
-            <div className="lg-inset inline-flex gap-1 rounded-full p-1" role="tablist">
+          <Head icon="history" title={t("history.title")} wrap>
+            <div className="lg-inset flex gap-1 rounded-full p-1 max-sm:order-last max-sm:w-full" role="tablist">
               {["runs", "audit"].map((id) => (
-                <button key={id} type="button" role="tab" aria-selected={tab === id} className={`rounded-full px-3 py-1 text-sm font-semibold transition-colors ${tab === id ? "bg-surface text-text-main shadow-sm" : "text-text-muted"}`} onClick={() => setTab(id)}>
+                <button key={id} type="button" role="tab" aria-selected={tab === id} className={`rounded-full px-3 py-1.5 text-sm font-semibold transition-colors max-sm:flex-1 sm:py-1 ${tab === id ? "bg-surface text-text-main shadow-sm" : "text-text-muted"}`} onClick={() => setTab(id)}>
                   {t(`history.${id}`)}
                 </button>
               ))}
@@ -311,14 +311,19 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
                   <button type="button" className="flex w-full items-center gap-3 rounded-xl px-1.5 py-2.5 text-start transition-colors hover:bg-surface-2" onClick={() => setDialog({ run: run.id })}>
                     <Icon name={RUN_ICON[run.kind] || "bolt"} className="text-text-muted" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">
-                        {t(`history.kind.${run.kind}`)} {run.version && <span className="ltr text-text-muted">v{run.version}</span>}
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 text-sm font-semibold">
+                          {t(`history.kind.${run.kind}`)} {run.version && <bdi className="font-normal text-text-muted">v{run.version}</bdi>}
+                        </span>
+                        <span className={`chip flex-none ${run.status === "succeeded" ? "chip-ok" : run.status === "failed" ? "chip-bad" : "chip-warn"}`}>{t(`history.status.${run.status}`)}</span>
                       </span>
-                      <span className="block truncate text-xs text-text-muted">
-                        {fmt.dateTime(run.createdAt)} · <span className="ltr">{run.address}</span>
-                      </span>
+                      <span className="block text-xs text-text-muted">{fmt.dateTime(run.createdAt)}</span>
+                      {run.address && (
+                        <span className="block text-xs text-text-muted [overflow-wrap:anywhere]">
+                          <bdi dir="ltr">{run.address}</bdi>
+                        </span>
+                      )}
                     </span>
-                    <span className={`chip ${run.status === "succeeded" ? "chip-ok" : run.status === "failed" ? "chip-bad" : "chip-warn"}`}>{t(`history.status.${run.status}`)}</span>
                     <Icon name="chevron_right" className="text-text-subtle rtl:rotate-180" size={20} />
                   </button>
                 </li>
@@ -327,13 +332,19 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
           ) : (
             <ul className="scroll-thin max-h-96 divide-y divide-border-subtle overflow-y-auto">
               {panel.audit.map((entry, i) => (
-                <li key={i} className="flex items-center gap-3 px-1.5 py-2 text-sm">
+                <li key={i} className="flex items-start gap-3 px-1.5 py-2.5 text-sm sm:items-center">
                   <Icon name={entry.outcome === "ok" ? "check_circle" : entry.outcome === "denied" ? "block" : "error"} size={18} className={entry.outcome === "ok" ? "text-success" : "text-danger"} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{t(`audit.${entry.action.replace(/\./g, "_")}`, null, entry.action)}</span>
-                    {entry.data?.reason && <span className="ltr block truncate text-start text-xs text-text-muted">{entry.data.reason}</span>}
+                  <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                    <span className="block min-w-0 flex-1">
+                      <span className="block font-semibold">{t(`audit.${entry.action.replace(/\./g, "_")}`, null, entry.action)}</span>
+                      {entry.data?.reason && (
+                        <span className="block text-xs text-text-muted [overflow-wrap:anywhere]">
+                          <bdi dir="ltr">{entry.data.reason}</bdi>
+                        </span>
+                      )}
+                    </span>
+                    <span className="block flex-none text-xs text-text-muted">{fmt.dateTime(entry.at)}</span>
                   </span>
-                  <span className="flex-none text-xs text-text-muted">{fmt.dateTime(entry.at)}</span>
                 </li>
               ))}
             </ul>
@@ -356,7 +367,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
             <li className="flex items-start gap-2"><Icon name="database" size={18} className="mt-1" /> {t("version.keeps")}</li>
             <li className="flex items-start gap-2"><Icon name="verified" size={18} className="mt-1" /> {t("version.verified")}</li>
           </ul>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>{t("common.cancel")}</Button>
             <Button icon="check" busy={busy} onClick={() => startRun(dialog)}>{t(dialog === "update" ? "version.updateGo" : "version.redeployGo")}</Button>
           </div>
@@ -384,7 +395,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
               {t("connection.manageAtCloudflare")}
             </a>
           </Note>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>{t("common.cancel")}</Button>
             <Button variant="solid-danger" icon="link_off" busy={busy} onClick={disconnect}>{t("connection.disconnect")}</Button>
           </div>
@@ -397,7 +408,7 @@ export default function Panel({ state, panel, reload, refresh, runId, setRunId, 
         <Modal title={t("security.deleteTitle")} icon="delete" onClose={() => !busy && setDialog(null)}>
           <p className="text-sm text-text-muted">{t("security.deleteBody")}</p>
           <Note kind="info" className="mt-3">{t("security.deleteKeeps", { url: config.url })}</Note>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={() => setDialog(null)} disabled={busy}>{t("common.cancel")}</Button>
             <Button variant="solid-danger" icon="delete" busy={busy} onClick={remove}>{t("security.delete")}</Button>
           </div>
@@ -443,7 +454,7 @@ function ChangePassword({ onClose, onDone }) {
         {error && <Note kind="bad">{errorText(error)}</Note>}
         <p className="text-sm text-text-muted">{t("security.changeNote")}</p>
       </div>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
+      <div className="dialog-actions mt-5">
         <Button variant="ghost" onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
         <Button icon="check" busy={busy} disabled={!fresh || !current} onClick={submit}>{t("security.change")}</Button>
       </div>

@@ -263,7 +263,7 @@ export function ReauthHost({ children }) {
           <p className="mb-4 text-sm text-text-muted">{t("reauth.body")}</p>
           <PasswordInput value={password} onChange={setPassword} onEnter={submit} autoFocus invalid={!!error} placeholder={t("password.current")} />
           {error && <p className="mt-2 text-sm text-danger">{errorText(error)}</p>}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={cancel}>
               {t("common.cancel")}
             </Button>

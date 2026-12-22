@@ -13,11 +13,17 @@ function lookup(dict, key) {
   return typeof node === "string" ? node : undefined;
 }
 
+// In right-to-left text every inserted value (a name, an address, a number with a unit)
+// is isolated, so Latin values next to each other keep the order of the sentence.
+const ISOLATE = { fa: ["\u2068", "\u2069"] };
+
 /** `{name}` in a text is replaced by params.name. */
 export function translate(lang, key, params, fallback) {
   const text = lookup(LOCALES[lang], key) ?? lookup(LOCALES.en, key);
   if (text === undefined) return fallback === undefined ? key : fallback;
-  return params ? text.replace(/\{(\w+)\}/g, (_, name) => (params[name] ?? params[name] === 0 ? String(params[name]) : "")) : text;
+  if (!params) return text;
+  const [open, close] = ISOLATE[lang] || ["", ""];
+  return text.replace(/\{(\w+)\}/g, (_, name) => (params[name] ?? params[name] === 0 ? `${open}${params[name]}${close}` : ""));
 }
 
 const LangContext = createContext({ lang: "fa", setLang: () => {}, t: (key) => key });

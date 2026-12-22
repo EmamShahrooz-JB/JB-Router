@@ -148,7 +148,7 @@ export default function RunView({ runId, initial = null, onClose, onRetry, embed
           <p className="flex items-start gap-2 text-sm text-text-muted">
             <Icon name="info" size={18} className="mt-1" /> {t(failedStep && ["worker", "domain", "health"].includes(failedStep) ? "run.partial" : "run.untouched")}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="actions">
             {onRetry && (
               <Button icon="refresh" onClick={onRetry}>
                 {t("run.retry")}
@@ -176,7 +176,7 @@ export default function RunView({ runId, initial = null, onClose, onRetry, embed
           </Note>
           {result.hasInitialPassword && !embedded && <InitialPassword />}
           {!embedded && (
-            <div className="flex flex-wrap gap-2">
+            <div className="actions">
               <a className="btn btn-primary" href={result.url} target="_blank" rel="noopener noreferrer">
                 <Icon name="open_in_new" size={20} /> {t("run.open")}
               </a>

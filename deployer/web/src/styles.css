@@ -240,6 +240,18 @@ input, select { font: inherit; accent-color: var(--color-primary); }
 .dark .lg-inset { box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.18); }
 .lg-scrim { background: color-mix(in srgb, #000 42%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .card { border-radius: var(--radius-glass); }
+/* The bar that stays on top while the page scrolls under it: nearly opaque, so text below never shows through. */
+.topbar.lg-glass-strong { background-color: color-mix(in srgb, var(--color-surface) 90%, transparent); }
+/* On a phone the page fades out before it reaches the bar, instead of being cut in half beside it. */
+@media (max-width: 639px) {
+  .topbar-wrap::before { content: ""; position: absolute; inset: 0 0 -10px 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, var(--color-bg) 62%, transparent); }
+}
+/* A row of actions under a card: side by side where there is room, one full-width button per line on a phone. */
+.actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+@media (min-width: 640px) { .actions { display: flex; flex-wrap: wrap; } }
+/* The buttons that close a dialog: on a phone the main one on top and "Cancel" under it, both full width. */
+.dialog-actions { display: flex; flex-direction: column-reverse; gap: 0.5rem; }
+@media (min-width: 640px) { .dialog-actions { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; } }
 .card-hover { transition: box-shadow 0.25s ease, translate 0.25s var(--jb-ease-out), border-color 0.2s ease; }
 @media (hover: hover) { .card-hover:hover { box-shadow: var(--lg-shadow-lift), inset 0 1px 0 var(--lg-edge); translate: 0 -2px; } }
 

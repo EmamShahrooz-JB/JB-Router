@@ -32,8 +32,8 @@ function TopBar({ session, onSignOut }) {
   const t = useT();
   const { lang, setLang } = useLang();
   return (
-    <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6">
-      <div className="lg-glass-strong mx-auto flex max-w-6xl items-center gap-2 rounded-full py-1.5 ps-4 pe-1.5 sm:gap-3 sm:ps-5">
+    <header className="topbar-wrap sticky top-0 z-40 px-3 pt-3 sm:px-6">
+      <div className="topbar lg-glass-strong mx-auto flex max-w-6xl items-center gap-1.5 rounded-full py-1.5 ps-4 pe-1.5 sm:gap-3 sm:ps-5">
         <a href="/" className="ltr flex flex-none items-center gap-2.5 text-text-main no-underline" aria-label="JB-Router Deployer">
           <BrandMark variant="wordmark" size={20} title="" />
           <span className="chip chip-brand hidden min-[380px]:inline-flex">Deployer</span>

@@ -103,7 +103,7 @@ export default function Home({ state, refresh }) {
       {state.pending && panel && (
         <Modal title={t("connection.pendingTitle")} icon="key" onClose={() => adoptPending(false)}>
           <p className="text-sm text-text-muted">{t(state.pending.accounts.some((a) => a.id === state.session.accountId) ? "connection.pendingBody" : "connection.pendingOther")}</p>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={() => adoptPending(false)}>
               {t("common.cancel")}
             </Button>

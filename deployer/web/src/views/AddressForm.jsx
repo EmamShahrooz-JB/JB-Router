@@ -263,7 +263,7 @@ export default function AddressForm({ kind, state, panel, onStarted, onReconnect
                   return (
                     <button key={item.id} type="button" role="radio" aria-checked={zone?.id === item.id} className="choice !flex items-center gap-3 !rounded-2xl !py-2.5" onClick={() => setZone(item)}>
                       <Icon name="public" className="text-text-muted" size={20} />
-                      <span className="ltr min-w-0 flex-1 truncate text-start font-semibold">{item.name}</span>
+                      <span className="ltr min-w-0 flex-1 text-start font-semibold [overflow-wrap:anywhere]">{item.name}</span>
                       <span className={`chip ${usable ? "chip-ok" : "chip-warn"}`}>{t(`zoneStatus.${item.paused ? "paused" : item.status}`, null, item.status)}</span>
                     </button>
                   );
@@ -285,7 +285,9 @@ export default function AddressForm({ kind, state, panel, onStarted, onReconnect
               {!atRoot && (
                 <div className="ltr flex items-stretch" dir="ltr">
                   <input className="field field-mono min-w-0 flex-1 !rounded-e-none" value={sub} onChange={(event) => setSub(event.target.value.trim().toLowerCase())} aria-label={t("address.subdomain")} aria-invalid={!subOk || undefined} spellCheck={false} autoCapitalize="off" placeholder="router" />
-                  <span className="lg-inset flex max-w-[55%] items-center truncate rounded-e-[14px] border-s-0 px-3 font-mono text-sm text-text-muted">.{zone.name}</span>
+                  <span className="lg-inset flex max-w-[58%] min-w-0 items-center rounded-e-[14px] border-s-0 px-3 font-mono text-sm text-text-muted">
+                    <span className="truncate">.{zone.name}</span>
+                  </span>
                 </div>
               )}
               {!subOk && <p className="text-sm text-danger">{t("address.badSubdomain")}</p>}
@@ -293,7 +295,7 @@ export default function AddressForm({ kind, state, panel, onStarted, onReconnect
               {subOk && (
                 <div className="lg-inset rounded-2xl p-3.5">
                   <div className="mb-1 flex items-center gap-2">
-                    <span className="ltr min-w-0 flex-1 truncate text-start font-mono text-sm font-semibold">{hostname}</span>
+                    <span className="ltr min-w-0 flex-1 text-start font-mono text-sm font-semibold [overflow-wrap:anywhere]">{hostname}</span>
                     {inspecting || (!inspect && !inspectError) ? <Spinner size={16} /> : null}
                     <button type="button" className="icon-btn !h-8 !w-8" onClick={() => setNonce((n) => n + 1)} aria-label={t("common.recheck")} title={t("common.recheck")}>
                       <Icon name="refresh" size={18} />
@@ -366,7 +368,7 @@ export default function AddressForm({ kind, state, panel, onStarted, onReconnect
             {!installing && config.mode === "custom" && config.domain && config.domain.hostname !== hostname && <Bullet icon="link_off">{t("confirm.releaseOld", { hostname: config.domain.hostname })}</Bullet>}
             {installing && !adopt && <Bullet icon="key">{t("confirm.passwordNote")}</Bullet>}
           </ul>
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <div className="dialog-actions mt-5">
             <Button variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>
               {t("common.cancel")}
             </Button>
