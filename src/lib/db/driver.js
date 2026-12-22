@@ -1,111 +1,111 @@
-import { ensureDirs, DATA_FILE } from "./paths.js";
-import { getWorkerDatabaseState } from "./workerContext.js";
+/**
+ * Storage driver — Durable Object SQLite.
+ *
+ * The repositories in ./repos/* are written against a tiny synchronous adapter
+ * contract ({ run, get, all, exec, transaction }). On Cloudflare the only SQL
+ * engine that offers synchronous statements AND real (interactive, atomic)
+ * transactions is the SQLite database embedded in a Durable Object, so that is
+ * what backs the adapter. See docs/ARCHITECTURE.md → "Why Durable Object SQLite".
+ */
+import { getRuntime } from "@/lib/platform/runtime.js";
+import { stripNullBytes } from "./helpers/nullBytes.js";
 
-const isCFWorker = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers' || typeof globalThis !== 'undefined' && !!globalThis.caches;
+const state = (globalThis.__JB_DB_STATE__ ??= { instance: null, initPromise: null });
 
-// Node dev hot-reload may use a process-global adapter. Workers must not:
-// object eviction/recreation and multiple actors can share this module cache.
-function getState() {
-  if (isCFWorker) return getWorkerDatabaseState();
-  return globalThis._dbAdapter ??= { instance: null, initPromise: null, logged: false };
+function toBinding(value) {
+  if (value === undefined) return null;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "bigint") return Number(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return stripNullBytes(value);
+  return value;
 }
 
-async function tryBunSqlite() {
-  if (isCFWorker) return null;
-  // Bun runtime only — built-in, no install needed
-  if (!process.versions.bun) return null;
-  try {
-    const { createBunSqliteAdapter } = await import("./adapters/bunSqliteAdapter.js");
-    return await createBunSqliteAdapter(DATA_FILE);
-  } catch (e) {
-    console.warn(`[DB] bun:sqlite unavailable: ${e.message}`);
-    return null;
-  }
+function bindings(params) {
+  if (params === undefined || params === null) return [];
+  return (Array.isArray(params) ? params : [params]).map(toBinding);
 }
 
-async function tryBetterSqlite() {
-  if (isCFWorker) return null;
-  // Skip on Bun — better-sqlite3 native bindings unsupported
-  if (process.versions.bun) return null;
-  // Skip on Node >= 24: the native addon SIGSEGVs on load there, which is a
-  // process-level crash the try/catch below cannot recover from. node:sqlite covers it.
-  const [nodeMajor] = process.versions.node.split(".").map(Number);
-  if (nodeMajor >= 24) return null;
-  try {
-    const { createBetterSqliteAdapter } = await import("./adapters/betterSqliteAdapter.js");
-    return createBetterSqliteAdapter(DATA_FILE);
-  } catch (e) {
-    console.warn(`[DB] better-sqlite3 unavailable: ${e.message}`);
-    return null;
-  }
+/**
+ * @param {object | (() => object)} storageOrGetter Durable Object storage
+ *   (ctx.storage) or a function returning the storage of the *current* object.
+ *
+ * The storage handle is looked up on every call instead of being captured.
+ * Cloudflare may evict a Durable Object and construct it again inside the same
+ * isolate; module state (this adapter included) survives that, but the old
+ * `ctx.storage` does not — using it throws "Cannot perform I/O on behalf of a
+ * different Durable Object". Resolving it late keeps the cached adapter valid.
+ */
+export function createDurableSqliteAdapter(storageOrGetter) {
+  const getStorage = typeof storageOrGetter === "function" ? storageOrGetter : () => storageOrGetter;
+  const getSql = () => getStorage().sql;
+
+  const adapter = {
+    driver: "durable-object-sqlite",
+    run(query, params = []) {
+      const sql = getSql();
+      const cursor = sql.exec(query, ...bindings(params));
+      cursor.toArray(); // drain → guarantees the statement fully executed
+      const meta = sql.exec("SELECT changes() AS changes, last_insert_rowid() AS id").one();
+      return { changes: Number(meta.changes ?? 0), lastInsertRowid: Number(meta.id ?? 0) };
+    },
+    get(query, params = []) {
+      const rows = getSql().exec(query, ...bindings(params)).toArray();
+      return rows.length ? rows[0] : undefined;
+    },
+    all(query, params = []) {
+      return getSql().exec(query, ...bindings(params)).toArray();
+    },
+    exec(query) {
+      getSql().exec(query).toArray();
+    },
+    /** Synchronous, atomic transaction (nested calls become savepoints). */
+    transaction(fn) {
+      return getStorage().transactionSync(fn);
+    },
+    checkpoint() {},
+    close() {},
+    /** Size of the SQLite database in bytes. */
+    get sizeBytes() {
+      return Number(getSql().databaseSize ?? 0);
+    },
+    get raw() {
+      return getSql();
+    },
+  };
+  return adapter;
 }
 
-async function tryNodeSqlite() {
-  if (isCFWorker) return null;
-  // Built-in since Node 22.5.0 — no install needed. Skip under Bun (no node:sqlite).
-  if (process.versions.bun) return null;
-  const [maj, min] = process.versions.node.split(".").map(Number);
-  if (maj < 22 || (maj === 22 && min < 5)) return null;
-  try {
-    const { createNodeSqliteAdapter } = await import("./adapters/nodeSqliteAdapter.js");
-    return await createNodeSqliteAdapter(DATA_FILE);
-  } catch (e) {
-    console.warn(`[DB] node:sqlite unavailable: ${e.message}`);
-    return null;
-  }
-}
-
-async function trySqlJs() {
-  try {
-    const { createSqlJsAdapter } = await import("./adapters/sqljsAdapter.js");
-    return await createSqlJsAdapter(DATA_FILE);
-  } catch (e) {
-    console.warn(`[DB] sql.js unavailable: ${e.message}`);
-    return null;
-  }
-}
-
-async function initAdapter(state) {
-  ensureDirs();
-  if (isCFWorker) {
-    const { createDurableSqliteAdapter } = await import("./adapters/durableSqliteAdapter.js");
-    const adapter = createDurableSqliteAdapter(state.storage);
-    const { runMigrationOnce } = await import("./migrate.js");
-    await runMigrationOnce(adapter);
-    if (!state.logged) {
-      console.log("[DB] Driver: durable-sqlite (persistent)");
-      state.logged = true;
-    }
-    return adapter;
-  }
-  // Order per runtime:
-  //   Bun:  bun:sqlite → sql.js
-  //   Node: better-sqlite3 → node:sqlite (≥22.5) → sql.js
-  let adapter = await tryBunSqlite();
-  if (!adapter) adapter = await tryBetterSqlite();
-  if (!adapter) adapter = await tryNodeSqlite();
-  if (!adapter) adapter = await trySqlJs();
-  if (!adapter) throw new Error("[DB] No SQLite driver available (bun/better/node/sql.js all failed)");
-
-  if (!state.logged) {
-    console.log(`[DB] Driver: ${adapter.driver} | file: ${DATA_FILE}`);
-    state.logged = true;
-  }
-
+async function initAdapter() {
+  const adapter = createDurableSqliteAdapter(() => getRuntime().storage);
   const { runMigrationOnce } = await import("./migrate.js");
   await runMigrationOnce(adapter);
   return adapter;
 }
 
 export async function getAdapter() {
-  const state = getState();
   if (state.instance) return state.instance;
-  if (!state.initPromise) state.initPromise = initAdapter(state).then((a) => { state.instance = a; return a; }).catch((error) => { state.initPromise = null; throw error; });
+  if (!state.initPromise) {
+    state.initPromise = initAdapter()
+      .then((a) => {
+        state.instance = a;
+        return a;
+      })
+      .catch((err) => {
+        state.initPromise = null; // allow retry on next request
+        throw err;
+      });
+  }
   return state.initPromise;
 }
 
 export function getAdapterSync() {
-  const state = getState();
   if (!state.instance) throw new Error("[DB] adapter not initialized — await getAdapter() first");
   return state.instance;
+}
+
+/** Test hook: drop the cached adapter (used by unit tests). */
+export function __resetAdapterForTests() {
+  state.instance = null;
+  state.initPromise = null;
 }

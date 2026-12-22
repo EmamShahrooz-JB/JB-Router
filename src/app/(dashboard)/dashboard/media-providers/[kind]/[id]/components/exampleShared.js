@@ -2,10 +2,10 @@
 
 export function Row({ label, children }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+    <label className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
       <span className="w-full text-xs font-medium text-text-muted sm:w-20 sm:shrink-0">{label}</span>
       <div className="w-full min-w-0 flex-1">{children}</div>
-    </div>
+    </label>
   );
 }
 
@@ -49,6 +49,8 @@ export const KIND_EXAMPLE_CONFIG = {
       { key: "response_format", label: "Format", type: "select", default: "", options: ["", "url", "b64_json"] },
       { key: "image_detail", label: "Image Detail", type: "select", default: "high", options: ["auto", "low", "high", "original"] },
       { key: "output_format", label: "Codec", type: "select", default: "png", options: ["png", "jpeg", "webp"] },
+      { key: "watermark", label: "Watermark", type: "boolean", default: true },
+      { key: "prompt_extend", label: "Prompt Extend", type: "boolean", default: true },
     ],
   },
   imageToText: {
@@ -65,6 +67,11 @@ export const KIND_EXAMPLE_CONFIG = {
     defaultInput: "A serene lake at sunset",
     bodyKey: "prompt",
     defaultResponse: `{\n  "data": [\n    { "url": "..." }\n  ]\n}`,
+    extraFields: [
+      // Image-to-video (muse-web and other executor-driven providers):
+      // an image URL or an uploaded file (sent as a data: URL).
+      { key: "image", label: "Image (URL or upload)", type: "image", default: "" },
+    ],
   },
   music: {
     inputLabel: "Prompt",

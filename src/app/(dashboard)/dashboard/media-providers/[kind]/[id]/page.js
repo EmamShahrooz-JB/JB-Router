@@ -3,10 +3,11 @@
 import { useParams, notFound, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect } from "react";
-import { Card, Badge, Button, AddCustomEmbeddingModal, NoAuthProxyCard, ProviderInfoCard, OAuthModal, ConfirmModal } from "@/shared/components";
+import { Card, Badge, Button, AddCustomEmbeddingModal, NoAuthProxyCard, ProviderInfoCard } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, APIKEY_PROVIDERS, OAUTH_PROVIDERS, FREE_PROVIDERS, isCustomEmbeddingProvider } from "@/shared/constants/providers";
+import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, OAUTH_PROVIDERS, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import ConnectionsCard from "@/app/(dashboard)/dashboard/providers/components/ConnectionsCard";
+import { WEB_LOGIN_PROVIDERS } from "@/app/(dashboard)/dashboard/providers/components/WebLoginButton";
 import ModelsCard from "@/app/(dashboard)/dashboard/providers/components/ModelsCard";
 import { KIND_EXAMPLE_CONFIG } from "./components/exampleShared";
 import { EmbeddingExampleCard } from "./components/EmbeddingExampleCard";
@@ -34,9 +35,6 @@ export default function MediaProviderDetailPage() {
   const [customNode, setCustomNode] = useState(null);
   const [customLoading, setCustomLoading] = useState(isCustom);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showOAuthModal, setShowOAuthModal] = useState(false);
-  const [showRiskModal, setShowRiskModal] = useState(false);
-  const [connectionsVersion, setConnectionsVersion] = useState(0);
 
   // Fetch custom node info from API for custom embedding nodes
   useEffect(() => {
@@ -70,30 +68,6 @@ export default function MediaProviderDetailPage() {
 
   const kinds = isCustom ? ["embedding"] : (provider.serviceKinds ?? ["llm"]);
   if (!isCustom && !kinds.includes(kind)) return notFound();
-
-  // Same rules the Providers page uses: OAuth-only providers (e.g. Antigravity, OpenAI Codex)
-  // cannot be connected with an API key, so the media page must run their OAuth flow instead
-  // of showing the API-key modal — that request would always fail with "Invalid provider".
-  const authModes = builtInProvider?.authModes || [];
-  const isOAuth = !isCustom && (!!OAUTH_PROVIDERS[id] || !!FREE_PROVIDERS[id] || authModes.includes("oauth"));
-  const supportsApiKeyAuth = !isCustom && (!!APIKEY_PROVIDERS[id] || authModes.includes("apikey"));
-  const oauthOnly = isOAuth && !supportsApiKeyAuth;
-  const AG_RISK_STORAGE_KEY = "ag_risk_confirmed";
-
-  const openOAuthFlow = () => {
-    if (id === "antigravity" && typeof window !== "undefined") {
-      if (window.localStorage.getItem(AG_RISK_STORAGE_KEY) !== "true") {
-        setShowRiskModal(true);
-        return;
-      }
-    }
-    setShowOAuthModal(true);
-  };
-
-  const handleOAuthSuccess = () => {
-    setShowOAuthModal(false);
-    setConnectionsVersion((v) => v + 1); // remount the connections card so the new row shows up
-  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -158,7 +132,7 @@ export default function MediaProviderDetailPage() {
 
       {/* Kind-specific notice (e.g. codex/image requires Plus) */}
       {!isCustom && provider.kindNotice?.[kind] && (
-        <div className="flex items-start gap-3 px-4 py-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400">
+        <div className="flex items-start gap-3 px-4 py-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400">
           <span className="material-symbols-outlined text-[20px] mt-0.5">warning</span>
           <p className="text-sm">{provider.kindNotice[kind]}</p>
         </div>
@@ -174,7 +148,7 @@ export default function MediaProviderDetailPage() {
               href={provider.notice.apiKeyUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex justify-center rounded bg-blue-500 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-600 sm:py-0.5"
+              className="inline-flex justify-center rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-700 sm:py-0.5"
             >
               Get API Key →
             </a>
@@ -185,12 +159,16 @@ export default function MediaProviderDetailPage() {
       {/* Connections */}
       {!isCustom && provider.noAuth ? (
         <NoAuthProxyCard providerId={id} />
+      ) : kind === "stt" && OAUTH_PROVIDERS[id] ? (
+        <Card>
+          <p className="text-sm text-text-muted mb-3">This service shares your existing OAuth connections.</p>
+          <Link href={`/dashboard/providers/${id}`} className="text-primary hover:underline">Manage OAuth connections →</Link>
+        </Card>
       ) : (
         <ConnectionsCard
-          key={connectionsVersion}
           providerId={id}
-          isOAuth={oauthOnly}
-          onOAuthConnect={oauthOnly ? openOAuthFlow : undefined}
+          isOAuth={false}
+          loginProviderId={!isCustom && WEB_LOGIN_PROVIDERS.has(id) ? id : null}
         />
       )}
 
@@ -226,33 +204,6 @@ export default function MediaProviderDetailPage() {
       {kind === "tts" && <TtsExampleCard providerId={id} />}
       {kind === "stt" && !isCustom && <SttExampleCard providerId={id} />}
       {!isCustom && KIND_EXAMPLE_CONFIG[kind] && <GenericExampleCard providerId={id} kind={kind} />}
-
-      {/* OAuth flow for OAuth-only providers listed in a media kind */}
-      {oauthOnly && (
-        <OAuthModal
-          isOpen={showOAuthModal}
-          provider={id}
-          providerInfo={builtInProvider}
-          onSuccess={handleOAuthSuccess}
-          onClose={() => setShowOAuthModal(false)}
-        />
-      )}
-
-      {/* Same risk acknowledgement the Providers page asks for Antigravity */}
-      <ConfirmModal
-        isOpen={showRiskModal}
-        onClose={() => setShowRiskModal(false)}
-        onConfirm={() => {
-          if (typeof window !== "undefined") window.localStorage.setItem(AG_RISK_STORAGE_KEY, "true");
-          setShowRiskModal(false);
-          setShowOAuthModal(true);
-        }}
-        title="Risk Notice"
-        message={builtInProvider?.deprecationNotice}
-        confirmText="I Understand, Continue"
-        cancelText="Cancel"
-        variant="danger"
-      />
 
       {isCustom && (
         <AddCustomEmbeddingModal

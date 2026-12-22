@@ -1,12 +1,18 @@
 import { getApiKeys } from "@/lib/localDb";
+import { isRestrictedKeyModelAllowed } from "@/sse/services/keyAccess.js";
 import { resolveProviderId } from "@/shared/constants/providers.js";
+import { getModelMeta } from "open-sse/config/providerModels.js";
+import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { unwrapClineEnvelope } from "open-sse/shared/clineEnvelope.js";
-import { fetchInternalApi } from "@/lib/network/internalApi.js";
-import { getConsistentMachineId } from "@/shared/utils/machineId";
-import { FORCE_TEST_HEADER } from "open-sse/utils/requestFlags.js";
-import { describeUpstreamFailure } from "open-sse/utils/upstreamStatus.js";
+import { getRuntime } from "@/lib/platform/runtime.js";
 
-const CLI_TOKEN_SALT = "jb-router-cli-auth";
+// The model tester calls our own gateway routes. On Workers that is an
+// in-process dispatch (never a network hop, never the public URL).
+function selfFetch(path, init) {
+  const { internalFetch } = getRuntime();
+  if (typeof internalFetch !== "function") throw new Error("Internal dispatcher unavailable");
+  return internalFetch(path, init);
+}
 
 function createSilentWavFile() {
   const sampleRate = 16000;
@@ -41,40 +47,51 @@ function createSilentWavFile() {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-export async function getInternalHeaders() {
+async function getInternalHeaders(model) {
   let apiKey = null;
   try {
-    const keys = await getApiKeys({ withSecret: true });
-    apiKey = keys.find((k) => k.isActive !== false)?.key || null;
+    const keys = await getApiKeys();
+    // Prefer an unrestricted key so a dashboard model test is not refused just
+    // because the first key happens to be restricted.
+    const activeKeys = keys.filter((k) => k.isActive !== false && k.key);
+    const unrestricted = activeKeys.find((k) => !k.access?.restricted);
+    apiKey = (unrestricted || activeKeys[0])?.key || null;
+    if (!unrestricted) {
+      for (const key of activeKeys) {
+        if (await isRestrictedKeyModelAllowed({ allow: key.access.allow || [] }, model)) {
+          apiKey = key.key;
+          break;
+        }
+      }
+    }
   } catch {}
 
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
-  headers["x-jb-router-cli-token"] = await getConsistentMachineId(CLI_TOKEN_SALT);
-  // Explicit user-triggered probe: reach the provider even if an earlier failure
-  // put the model in cooldown, so the reported result is the real upstream answer.
-  headers[FORCE_TEST_HEADER] = "1";
   return headers;
 }
 
-export async function pingModelByKind(model, kind, baseUrl) {
-  const headers = await getInternalHeaders();
+export async function pingModelByKind(model, kind) {
+  // Chat strips the context marker before enforcing key access.
+  const accessModel = kind === "llm" ? stripModelContextMarker(model).model : model;
+  const headers = await getInternalHeaders(accessModel);
   const start = Date.now();
 
   if (kind === "embedding") {
-    const res = await fetchInternalApi("/api/v1/embeddings", {
+    const res = await selfFetch(`/api/v1/embeddings`, {
       method: "POST",
       headers,
       body: JSON.stringify({ model, input: "test" }),
       signal: AbortSignal.timeout(15000),
-    }, baseUrl);
+    });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
 
     if (!res.ok) {
-      return { latencyMs, ...describeUpstreamFailure(res.status, parsed, rawText) };
+      const detail = parsed?.error?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
     }
     const hasEmbedding = Array.isArray(parsed?.data) && parsed.data.length > 0 && Array.isArray(parsed.data[0]?.embedding);
     if (!hasEmbedding) {
@@ -84,19 +101,20 @@ export async function pingModelByKind(model, kind, baseUrl) {
   }
 
   if (kind === "image") {
-    const res = await fetchInternalApi("/api/v1/images/generations", {
+    const res = await selfFetch(`/api/v1/images/generations`, {
       method: "POST",
       headers,
       body: JSON.stringify({ model, prompt: "test" }),
       signal: AbortSignal.timeout(15000),
-    }, baseUrl);
+    });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
 
     if (!res.ok) {
-      return { latencyMs, ...describeUpstreamFailure(res.status, parsed, rawText) };
+      const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
     }
 
     const hasImages = Array.isArray(parsed?.data) && parsed.data.length > 0;
@@ -112,19 +130,20 @@ export async function pingModelByKind(model, kind, baseUrl) {
     form.append("file", sampleAudio, "test.wav");
     form.append("model", model);
 
-    const res = await fetchInternalApi("/api/v1/audio/transcriptions", {
+    const res = await selfFetch(`/api/v1/audio/transcriptions`, {
       method: "POST",
       headers: Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== "content-type")),
       body: form,
       signal: AbortSignal.timeout(15000),
-    }, baseUrl);
+    });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
 
     if (!res.ok) {
-      return { latencyMs, ...describeUpstreamFailure(res.status, parsed, rawText) };
+      const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
     }
 
     const text = typeof parsed?.text === "string" ? parsed.text : "";
@@ -135,35 +154,61 @@ export async function pingModelByKind(model, kind, baseUrl) {
   }
 
   if (kind === "systemone") {
-    const res = await fetchInternalApi("/api/v1/systemone", {
+    const slashIdx = typeof model === "string" ? model.indexOf("/") : -1;
+    const rawProvider = slashIdx > 0 ? model.slice(0, slashIdx) : "";
+    const rawModelId = slashIdx > 0 ? model.slice(slashIdx + 1) : model;
+    const resolvedProvider = rawProvider ? (resolveProviderId(rawProvider) || rawProvider) : "";
+    const meta = resolvedProvider ? (getModelMeta(resolvedProvider, rawModelId) || getModelMeta(rawProvider, rawModelId)) : null;
+    const isFieldsShape = meta?.payloadShape === "fields";
+
+    const res = await selfFetch(`/api/v1/systemone`, {
       method: "POST",
       headers,
       body: JSON.stringify({
         model,
         state: "Customer: I was charged twice for my order this morning.",
-        questions: {
-          probe: { type: "noul", instructions: "Is the customer reporting a billing problem?" },
-        },
+        ...(isFieldsShape
+          ? {
+              fields: {
+                probe: { type: "text", instructions: "Extract the billing issue reported by the customer." },
+              },
+            }
+          : {
+              questions: {
+                probe: { type: "noul", instructions: "Is the customer reporting a billing problem?" },
+              },
+            }),
       }),
       signal: AbortSignal.timeout(15000),
-    }, baseUrl);
+    });
     const latencyMs = Date.now() - start;
     const rawText = await res.text().catch(() => "");
     let parsed = null;
     try { parsed = rawText ? JSON.parse(rawText) : null; } catch {}
 
     if (!res.ok) {
-      return { latencyMs, ...describeUpstreamFailure(res.status, parsed, rawText) };
+      const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+      return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 240)}` : ""}`, status: res.status };
     }
 
-    const hasAnswers = parsed?.answers && typeof parsed.answers === "object" && Object.keys(parsed.answers).length > 0;
+    const answerMap = isFieldsShape
+      ? (parsed?.fields || parsed?.values || parsed?.answers || parsed?.result)
+      : parsed?.answers;
+    const hasAnswers = answerMap && typeof answerMap === "object" && Object.keys(answerMap).length > 0;
     if (!hasAnswers) {
-      return { ok: false, latencyMs, status: res.status, error: "Provider returned no answers for this model" };
+      return {
+        ok: false,
+        latencyMs,
+        status: res.status,
+        error: isFieldsShape
+          ? "Provider returned no extracted fields for this model"
+          : "Provider returned no answers for this model",
+      };
     }
     return { ok: true, latencyMs, error: null, status: res.status };
   }
 
-  const res = await fetchInternalApi("/api/v1/chat/completions", {
+  const res = await selfFetch(`/api/v1/chat/completions`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -177,7 +222,7 @@ export async function pingModelByKind(model, kind, baseUrl) {
       messages: [{ role: "user", content: "hi" }],
     }),
     signal: AbortSignal.timeout(15000),
-  }, baseUrl);
+  });
   const latencyMs = Date.now() - start;
 
   const rawText = await res.text().catch(() => "");
@@ -190,7 +235,8 @@ export async function pingModelByKind(model, kind, baseUrl) {
   parsed = unwrapClineEnvelope(parsed, providerId);
 
   if (!res.ok) {
-    return { latencyMs, ...describeUpstreamFailure(res.status, parsed, rawText) };
+    const detail = parsed?.error?.message || parsed?.msg || parsed?.message || parsed?.error || rawText;
+    return { ok: false, latencyMs, error: `HTTP ${res.status}${detail ? `: ${String(detail).slice(0, 500)}` : ""}`, status: res.status };
   }
 
   const providerStatus = parsed?.status;

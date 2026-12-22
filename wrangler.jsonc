@@ -1,39 +1,65 @@
+/**
+ * JB-Router — Cloudflare Workers configuration.
+ * Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+ *
+ * NEVER put secrets in this file. Use `wrangler secret put <NAME>` (production)
+ * or `.dev.vars` (local development, git-ignored). See docs/SECRETS.md.
+ */
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "jb-router",
-  "main": "cloudflare-worker.js",
-  "compatibility_date": "2025-09-23",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Node-only packages replaced by Workers-compatible shims (worker/shims/pkg).
+  "alias": {
+    "undici": "./worker/shims/pkg/undici.ts",
+    "open": "./worker/shims/pkg/open.ts",
+    "ajv/dist/2020.js": "./worker/shims/pkg/ajv-2020.ts",
+    "@aws-sdk/credential-providers": "./worker/shims/pkg/empty.ts",
+    "@node-saml/node-saml": "./worker/shims/pkg/empty.ts",
+    "node-machine-id": "./worker/shims/pkg/empty.ts",
+    "better-sqlite3": "./worker/shims/pkg/empty.ts",
+    "socks-proxy-agent": "./worker/shims/pkg/empty.ts",
+    "got-scraping": "./worker/shims/pkg/empty.ts",
+    "playwright-core": "./worker/shims/pkg/empty.ts",
+    "wreq-js": "./worker/shims/pkg/empty.ts",
+    "ws": "./worker/shims/pkg/empty.ts"
+  },
+
+  // Dashboard (static SPA). Only API / gateway paths invoke the Worker script;
+  // everything else is served straight from Cloudflare's asset cache.
   "assets": {
-    "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/codex/*", "/responses", "/systemone", "/skills/*"]
   },
-  "vars": {
-    "DATA_DIR": "/tmp/.jb-router",
-    "AUTH_COOKIE_SECURE": "true"
-  },
-  "observability": {
-    "enabled": true
-  },
-  // Hourly update check (scheduled() in cloudflare-worker.js).
-  "triggers": {
-    "crons": ["17 * * * *"]
-  },
+
+  // RouterCore: single-writer state + routing engine (SQLite-backed Durable Object).
   "durable_objects": {
-    "bindings": [
-      {
-        "name": "ROUTER_DATABASE",
-        "class_name": "RouterDatabase"
-      }
-    ]
+    "bindings": [{ "name": "ROUTER_CORE", "class_name": "RouterCore" }],
+    // By default Cloudflare lets a busy Durable Object keep its old code for up
+    // to 5 minutes after a deploy. RouterCore handles every request, so it is
+    // always busy: without this, a deploy looks like it did nothing. 30 seconds
+    // still lets short requests finish; a stream longer than that is cut once.
+    "code_update_strategy": { "mode": "deferred", "max_delay": 30 }
   },
-  "migrations": [
-    {
-      "tag": "v1-durable-sqlite",
-      "new_sqlite_classes": [
-        "RouterDatabase"
-      ]
-    }
-  ]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RouterCore"] }],
+
+  // Safety net: wakes RouterCore so background jobs (token refresh, retention)
+  // run even when the gateway receives no traffic.
+  "triggers": { "crons": ["*/15 * * * *"] },
+
+  // Non-secret configuration. Secrets are listed in docs/SECRETS.md.
+  "vars": {
+    "ENABLE_REQUEST_LOGS": "false",
+    "OBSERVABILITY_ENABLED": "true",
+    "USAGE_RETENTION_DAYS": "90",
+    "REQUEST_DETAILS_RETENTION_DAYS": "7"
+  },
+
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "upload_source_maps": true
 }

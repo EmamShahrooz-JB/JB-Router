@@ -12,31 +12,30 @@ import {
   decodeMcpArgs,
 } from "../utils/cursorProtobuf.js";
 import { buildCursorHeaders } from "../utils/cursorChecksum.js";
+import {
+  cursorConnectTrailerError,
+  cursorSessionNeedsRefresh,
+  isEncryptedCursorSecret,
+  refreshCursorSession,
+} from "../utils/cursorSession.js";
+import { resolveCursorModels, resolveAutoModelSelection } from "../services/cursorModels.js";
 import { estimateUsage } from "../utils/usageTracking.js";
 import { SSE_DONE, SSE_HEADERS } from "../utils/sseConstants.js";
 import { chatChunkSse, sseChunk } from "../utils/sse.js";
 import { FORMATS } from "../translator/formats.js";
 import { ROLE, OPENAI_BLOCK } from "../translator/schema/index.js";
-import { proxyAwareFetch } from "../utils/proxyFetch.js";
+import { proxyAwareFetch, resolveConnectionProxyUrl } from "../utils/proxyFetch.js";
+import http from "http";
+import tls from "tls";
 import zlib from "zlib";
 import crypto from "crypto";
 
-// Detect cloud environment
-const isCloudEnv = () => {
-  if (typeof caches !== "undefined" && typeof caches === "object") return true;
-  if (typeof EdgeRuntime !== "undefined") return true;
-  return false;
-};
-
-// Lazy import http2 (only in Node.js environment)
-let http2 = null;
-if (!isCloudEnv()) {
-  try {
-    http2 = await import("http2");
-  } catch {
-    // http2 not available
-  }
-}
+// Cloudflare Workers has no HTTP/2 client API: the executor always takes its
+// fetch-based (HTTP/1.1 ConnectRPC) path. Kept as a binding so the shared code
+// below stays identical to the desktop engine. (No top-level await here: with
+// circular imports it deadlocks module initialisation in the bundled Worker.)
+const isCloudEnv = () => true;
+const http2 = null;
 
 const COMPRESS_FLAG = {
   NONE: 0x00,
@@ -110,7 +109,7 @@ function encodeHistoryMessage(message) {
   return agentMessage(1, agentMessage(1, agentMessage(1, text)));
 }
 
-export function buildAgentRunFrame(messages, model, tools = []) {
+export function buildAgentRunFrame(messages, model, tools = [], reasoningEffort = null) {
   // custom_system_prompt (RunRequest field 8) makes AgentService return an
   // empty turn. Fold system text into the current user message instead.
   const system = messages
@@ -145,7 +144,18 @@ export function buildAgentRunFrame(messages, model, tools = []) {
     ...(conversationHistory ? [agentMessage(7, conversationHistory)] : []),
   );
   const conversationAction = agentMessage(1, userAction);
-  const requestedModel = concatBuffers(agentString(1, model), agentBool(7, true));
+  const effort = String(reasoningEffort || "").toLowerCase();
+  const effortValue = effort === "ultra" ? "max" : effort === "minimal" ? "low" : effort;
+  const parameter = effortValue && effortValue !== "none"
+    ? agentMessage(3, concatBuffers(
+      agentString(1, /gpt-/i.test(model) ? "reasoning" : "effort"),
+      agentString(2, effortValue),
+    ))
+    : null;
+  const requestedModel = concatBuffers(
+    agentString(1, model), agentBool(7, true),
+    ...(parameter ? [parameter] : []),
+  );
   // ModelDetails (field 3): thinking variants (Composer, Grok, *-thinking)
   // return an empty turn when only RequestedModel (field 9) is set.
   const modelDetails = concatBuffers(
@@ -172,7 +182,7 @@ function extractAgentString(message, field) {
   return value ? Buffer.from(value).toString("utf8") : "";
 }
 
-function decodeAgentFrames(buffer, onFrame) {
+function decodeAgentFrames(buffer, onFrame, onTrailer) {
   let pending = Buffer.from(buffer || []);
   while (pending.length >= 5) {
     const flags = pending[0];
@@ -183,7 +193,12 @@ function decodeAgentFrames(buffer, onFrame) {
     if (flags & COMPRESS_FLAG.GZIP) {
       payload = zlib.gunzipSync(payload);
     }
-    if (!(flags & COMPRESS_FLAG.TRAILER)) onFrame(payload);
+    if (flags & COMPRESS_FLAG.TRAILER) {
+      const trailer = cursorConnectTrailerError(payload);
+      if (trailer) onTrailer?.(trailer);
+      continue;
+    }
+    onFrame(payload);
   }
   return pending;
 }
@@ -227,12 +242,128 @@ function rejectExecRequest(execRequest) {
   return wrapExecClientMessage(id, execId, resultField, rejected);
 }
 
-function encodeKvClientMessage(kvId, resultField, resultPayload, metadata) {
+export function encodeKvClientMessage(kvId, resultField, resultPayload, metadata) {
   const parts = [];
   if (kvId) parts.push(encodeField(1, PROTOBUF_VARINT, kvId));
   parts.push(encodeField(resultField, PROTOBUF_LEN, resultPayload || new Uint8Array()));
   if (metadata && metadata.length) parts.push(encodeField(4, PROTOBUF_LEN, metadata));
   return wrapConnectRPCFrame(agentMessage(3, concatBuffers(...parts)));
+}
+
+// AgentService is HTTP/2-only, so it cannot use proxyAwareFetch. A resolved
+// strict HTTP proxy is tunneled with CONNECT, then TLS ALPN h2 on that socket.
+// When a proxy is intended AND strict AND no URL resolves (empty pool, noProxy
+// bypass), fail closed instead of opening a direct socket that exposes the
+// host IP (#4333). Non-strict callers keep today's direct connection.
+// A vercel relay still rides plain fetch and stays off this path.
+const proxyIntended = (proxyOptions) => Boolean(
+  proxyOptions?.proxyPoolId
+  || proxyOptions?.enabled === true
+  || proxyOptions?.connectionProxyEnabled === true
+  || (proxyOptions?.url || proxyOptions?.connectionProxyUrl || "").trim().length > 0,
+);
+
+function strictAgentProxyUrl(proxyOptions, targetUrl) {
+  if (proxyOptions?.strictProxy !== true) return null;
+  if (proxyOptions?.vercelRelayUrl) return null;
+  if (!proxyIntended(proxyOptions)) return null;
+  return resolveConnectionProxyUrl(targetUrl, { ...proxyOptions, enabled: true });
+}
+
+const proxyIntentFailed = (proxyOptions, targetUrl) => {
+  if (proxyOptions?.strictProxy !== true) return false;
+  if (!proxyIntended(proxyOptions)) return false;
+  if (proxyOptions?.vercelRelayUrl) return false;
+  return !strictAgentProxyUrl(proxyOptions, targetUrl);
+};
+
+function proxyBasicAuthorization(proxyUrl) {
+  const parsed = new URL(proxyUrl);
+  if (!parsed.username && !parsed.password) return null;
+  const user = decodeURIComponent(parsed.username);
+  const pass = decodeURIComponent(parsed.password);
+  return `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
+}
+
+// HTTP CONNECT to the proxy, then TLS with ALPN h2. The returned socket is
+// already encrypted; http2.connect must use it as-is.
+function connectTlsThroughHttpProxy(targetHost, proxyUrl, signal, tlsOptions = null) {
+  const proxy = new URL(proxyUrl);
+  if (proxy.protocol !== "http:") {
+    return Promise.reject(new Error("Cursor AgentService proxy must be an HTTP proxy"));
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const headers = { Host: `${targetHost}:443` };
+    const authorization = proxyBasicAuthorization(proxyUrl);
+    if (authorization) headers["Proxy-Authorization"] = authorization;
+    const req = http.request({
+      host: proxy.hostname,
+      port: proxy.port || 80,
+      method: "CONNECT",
+      path: `${targetHost}:443`,
+      headers,
+    });
+    let settled = false;
+    const finish = (error, socket) => {
+      if (settled) {
+        socket?.destroy();
+        return;
+      }
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve(socket);
+    };
+    const fail = (error) => {
+      req.destroy();
+      finish(error);
+    };
+    const onAbort = () => fail(new Error("Request aborted"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    req.setTimeout(15_000, () => fail(new Error("proxy CONNECT timed out")));
+    req.once("error", fail);
+    req.once("connect", (res, socket, head) => {
+      req.setTimeout(0);
+      req.off("error", fail);
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        fail(new Error(`proxy CONNECT failed: ${res.statusCode}`));
+        return;
+      }
+      if (head?.length) socket.unshift(head);
+      const tlsSocket = tls.connect({
+        socket,
+        servername: targetHost,
+        ALPNProtocols: ["h2"],
+        ...(tlsOptions?.ca ? { ca: tlsOptions.ca } : {}),
+      });
+      const handshakeTimer = setTimeout(() => {
+        tlsSocket.destroy();
+        fail(new Error("proxy TLS handshake timed out"));
+      }, 15_000);
+      const onTlsError = (error) => {
+        clearTimeout(handshakeTimer);
+        tlsSocket.destroy();
+        fail(error);
+      };
+      tlsSocket.once("error", onTlsError);
+      tlsSocket.once("secureConnect", () => {
+        clearTimeout(handshakeTimer);
+        tlsSocket.off("error", onTlsError);
+        if (tlsSocket.alpnProtocol !== "h2") {
+          tlsSocket.destroy();
+          fail(new Error("proxy tunnel did not negotiate HTTP/2"));
+          return;
+        }
+        finish(null, tlsSocket);
+      });
+    });
+    req.end();
+  });
 }
 
 const CURSOR_STREAM_DEBUG = process.env.CURSOR_STREAM_DEBUG === "1";
@@ -341,6 +472,57 @@ function createErrorResponse(jsonError) {
     status: isRateLimit ? HTTP_STATUS.RATE_LIMITED : HTTP_STATUS.BAD_REQUEST,
     headers: { "Content-Type": "application/json" }
   });
+}
+
+// Long-session empty-turn recovery: Cursor occasionally answers a long
+// history replay with HTTP 200 and zero deltas (empty turn). One retry on a
+// tail-only frame recovers the session instead of failing the client turn.
+const CURSOR_EMPTY_TURN_MAX_RETRIES = (() => {
+  const value = Number(process.env.CURSOR_EMPTY_TURN_MAX_RETRIES);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 1;
+})();
+
+const CURSOR_TAIL_ONLY_THRESHOLD = (() => {
+  const value = Number(process.env.CURSOR_TAIL_ONLY_THRESHOLD);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 80;
+})();
+
+const CURSOR_EMPTY_TURN_RETRY_DELAY_MS = (() => {
+  const value = Number(process.env.CURSOR_EMPTY_TURN_RETRY_DELAY_MS);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 400;
+})();
+
+/** Minimal tail for wedged long sessions — drops bulk history and tool XML. */
+export function tailOnlyCursorMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages || [];
+  const systemMessages = messages.filter(
+    (message) => message?.role === ROLE.SYSTEM && !String(message?.content || "").includes("[jb-router]"),
+  );
+  const chatMessages = messages.filter((message) => message?.role !== ROLE.SYSTEM);
+  let anchor = chatMessages.length - 1;
+  for (let i = chatMessages.length - 1; i >= 0; i--) {
+    if (chatMessages[i]?.role === ROLE.USER || chatMessages[i]?.role === ROLE.TOOL) {
+      anchor = i;
+      break;
+    }
+  }
+  const tailStart = anchor > 0 && chatMessages[anchor - 1]?.role === ROLE.ASSISTANT ? anchor - 1 : anchor;
+  const tail = chatMessages.slice(Math.max(0, tailStart));
+  const note = {
+    role: ROLE.SYSTEM,
+    content: `[jb-router] Long session: ${messages.length} messages trimmed to the latest turn. Answer the current request; re-read files if needed.`,
+  };
+  return [...systemMessages, note, ...tail];
+}
+
+/**
+ * Retry an empty AgentService turn only when a long-session replay is the
+ * likely cause: upstream accepts the request, streams HTTP 200, and closes
+ * with zero deltas. A first-message empty turn is a protocol condition, not
+ * a wedged replay, and must surface to the client without retry.
+ */
+function shouldRetryEmptyTurn(messageCount) {
+  return messageCount >= CURSOR_TAIL_ONLY_THRESHOLD;
 }
 
 export class CursorExecutor extends BaseExecutor {
@@ -454,13 +636,20 @@ export class CursorExecutor extends BaseExecutor {
    * AgentService (agent.api5.cursor.sh) is HTTP/2-only. Node's fetch/undici speaks
    * HTTP/1.1 and fails with HTTPParserError on the h2 preface — use http2 duplex.
    */
-  openAgentHttp2Stream(url, headers, signal) {
+  async openAgentHttp2Stream(url, headers, signal, proxyUrl = null, tlsOptions = null) {
     if (!http2) {
       throw new Error("HTTP/2 is required for Cursor AgentService (endpoint is h2-only)");
     }
 
     const urlObj = new URL(url);
-    const client = http2.connect(`https://${urlObj.host}`);
+    // createConnection must return a socket, not a promise, so the CONNECT
+    // and TLS handshake finish before the h2 session is created.
+    const tlsSocket = proxyUrl
+      ? await connectTlsThroughHttpProxy(urlObj.hostname, proxyUrl, signal, tlsOptions)
+      : null;
+    const client = tlsSocket
+      ? http2.connect(`https://${urlObj.host}`, { createConnection: () => tlsSocket })
+      : http2.connect(`https://${urlObj.host}`);
     const chunkQueue = [];
     let waiting = null;
     let ended = false;
@@ -548,26 +737,55 @@ export class CursorExecutor extends BaseExecutor {
     };
   }
 
-  async executeAgent({ model, body, stream, credentials, signal, log }) {
+  async executeAgent({ model, body, stream, credentials, signal, log, proxyOptions = null }) {
     const agentEndpoint = PROVIDER_OAUTH.cursor?.agentEndpoint;
     if (!agentEndpoint) throw new Error("Cursor AgentService endpoint is not configured");
 
     const url = `${agentEndpoint}${AGENT_RUN_PATH}`;
+    // A resolved strict proxy is tunneled. A strict proxy that does not
+    // resolve still fails closed so the host IP is not exposed.
+    const tunneledProxyUrl = strictAgentProxyUrl(proxyOptions, url);
+    if (proxyIntentFailed(proxyOptions, url)) {
+      throw new Error(
+        "Cursor AgentService requires a strict proxy that this HTTP/2 transport cannot honor; refusing to open a direct connection"
+      );
+    }
     const headers = this.buildHeaders(credentials);
     const requestController = new AbortController();
     if (signal?.addEventListener) {
       signal.addEventListener("abort", () => requestController.abort(signal.reason), { once: true });
     }
 
-    let session;
+    // Empty-turn recovery works on the original client history so each retry
+    // re-derives its own frame from a clean base (original vs tail-only).
+    const originalMessages = body.messages || [];
+    let workingMessages = originalMessages;
     const tools = body.tools || [];
+    // "Auto (Server Picks)" / "default" is a picker alias, not an AgentService
+    // model id — sending it verbatim yields an empty turn. Resolve it to the
+    // account's default agent-capable model from the live catalog before Run.
+    let runModel = model;
+    if (model === "default" || model === "auto") {
+      const catalog = await resolveCursorModels(credentials, { signal, log });
+      const selection = resolveAutoModelSelection(catalog?.models);
+      if (selection) {
+        log?.info?.("CURSOR", `auto model resolved: ${model} → ${selection.modelId} (${selection.matchedBy})`);
+        runModel = selection.modelId;
+      }
+    }
+
+    const openAgentSession = async (frameMessages) => {
+      const session = await this.openAgentHttp2Stream(url, headers, requestController.signal, tunneledProxyUrl);
+      session.write(buildAgentRunFrame(frameMessages, runModel, tools, body.reasoning_effort || body.reasoning?.effort));
+      return session;
+    };
+
+    let session;
     try {
-      session = this.openAgentHttp2Stream(url, headers, requestController.signal);
-      session.write(buildAgentRunFrame(body.messages || [], model, tools));
+      session = await openAgentSession(workingMessages);
     } catch (error) {
       throw new Error(`Cursor AgentService request failed: ${error.message}`);
     }
-
     let responseHeaders;
     try {
       responseHeaders = await session.responseHeaders;
@@ -605,6 +823,7 @@ export class CursorExecutor extends BaseExecutor {
     const created = Math.floor(Date.now() / 1000);
     const composerModel = isComposerModel(model);
     let pending = Buffer.alloc(0);
+    let protocolError = null;
     let finished = false;
     let thinkingAcc = "";
     let emittedVisible = 0;
@@ -622,6 +841,13 @@ export class CursorExecutor extends BaseExecutor {
     };
 
     const consume = async (onEvent) => {
+      const finishTurn = () => {
+        flushThinkingFallback(onEvent);
+        finished = true;
+        if (emittedText) onEvent({ type: "done" });
+        else if (protocolError) onEvent({ type: "error", value: protocolError.message, auth: protocolError.auth });
+        else onEvent({ type: "error", value: "Cursor AgentService returned an empty turn" });
+      };
       try {
         while (!finished) {
           const { done, value } = await session.read();
@@ -662,9 +888,7 @@ export class CursorExecutor extends BaseExecutor {
               }
               // Keep unsigned reasoning upstream-only for Anthropic clients.
               if (update.has(14)) {
-                flushThinkingFallback(onEvent);
-                finished = true;
-                onEvent({ type: "done" });
+                finishTurn();
               }
             }
 
@@ -721,15 +945,65 @@ export class CursorExecutor extends BaseExecutor {
                 }
               }
             }
-          });
+          }, (trailer) => { protocolError = trailer; });
         }
+        if (!finished) finishTurn();
       } finally {
         try { session.end(); } catch {}
         try { session.close(); } catch {}
-        if (!finished) {
-          flushThinkingFallback(onEvent);
-          onEvent({ type: "done" });
+      }
+    };
+
+    // One AgentService attempt on the current working frame. Returns sawContent
+    // so the retry policy can tell a wedged long replay from a protocol empty.
+    const runAgentTurn = async (onEvent) => {
+      finished = false;
+      emittedText = false;
+      thinkingAcc = "";
+      emittedVisible = 0;
+      protocolError = null;
+      pending = Buffer.alloc(0);
+      await consume(onEvent);
+      return { sawContent: emittedText };
+    };
+
+    // Wrap events so we never retry once real output has reached the client.
+    let outputStarted = false;
+    const makeWrappedEvent = (onEvent) => (event) => {
+      if (event.type === "text" || event.type === "thinking" || event.type === "tool_call") outputStarted = true;
+      onEvent(event);
+    };
+
+    // Retry loop: fresh h2 session per attempt. An empty turn on a long replay
+    // swaps to a tail-only frame; any other failure surfaces immediately.
+    // While a retry is still available the empty-turn error event is withheld:
+    // emitting it would close the SSE stream before recovery can run.
+    const runWithRetry = async (onEvent) => {
+      outputStarted = false;
+      const wrapped = makeWrappedEvent(onEvent);
+      let attempt = 0;
+      for (;;) {
+        let turnError = null;
+        const result = await runAgentTurn((event) => {
+          if (event.type === "error") turnError = event;
+          else wrapped(event);
+        });
+        if (turnError && !turnError.auth && shouldRetryEmptyTurn(originalMessages.length) && !outputStarted && attempt < CURSOR_EMPTY_TURN_MAX_RETRIES && !requestController.signal.aborted) {
+          attempt++;
+          log?.info?.("CURSOR", `empty_turn on ${originalMessages.length}-message session; retry ${attempt}/${CURSOR_EMPTY_TURN_MAX_RETRIES} with tail-only frame`);
+          workingMessages = tailOnlyCursorMessages(originalMessages);
+          session = await openAgentSession(workingMessages);
+          const retryHeaders = await session.responseHeaders;
+          const retryStatus = Number(retryHeaders[":status"] || 0);
+          if (retryStatus !== 200) {
+            wrapped(turnError);
+            return result;
+          }
+          await new Promise((resolve) => setTimeout(resolve, CURSOR_EMPTY_TURN_RETRY_DELAY_MS));
+          continue;
         }
+        if (turnError) wrapped(turnError);
+        return result;
       }
     };
 
@@ -737,9 +1011,10 @@ export class CursorExecutor extends BaseExecutor {
       let content = "";
       let reasoning = "";
       let agentError = null;
+      let agentAuth = false;
       const toolCalls = [];
       let finishReason = "stop";
-      await consume((event) => {
+      await runWithRetry((event) => {
         if (event.type === "text") content += event.value;
         else if (event.type === "thinking") reasoning += event.value;
         else if (event.type === "tool_call") {
@@ -750,13 +1025,16 @@ export class CursorExecutor extends BaseExecutor {
           });
           finishReason = "tool_calls";
         }
-        else if (event.type === "error") agentError = event.value;
+        else if (event.type === "error") {
+          agentError = event.value;
+          agentAuth = !!event.auth;
+        }
         else if (event.type === "done" && event.finishReason) finishReason = event.finishReason;
       });
       if (agentError) {
         return {
           response: new Response(JSON.stringify({ error: { message: agentError, type: "api_error" } }), {
-            status: HTTP_STATUS.BAD_REQUEST,
+            status: agentAuth ? HTTP_STATUS.UNAUTHORIZED : HTTP_STATUS.BAD_REQUEST,
             headers: { "Content-Type": "application/json" },
           }),
           url,
@@ -790,7 +1068,10 @@ export class CursorExecutor extends BaseExecutor {
     const encoder = new TextEncoder();
     const responseStream = new ReadableStream({
       start(controller) {
-        consume((event) => {
+        // Defer terminal SSE until runWithRetry settles. Emitting stop on the
+        // first empty upstream turn wedges Cursor before the tail-only retry
+        // can recover the session.
+        runWithRetry((event) => {
           if (event.type === "text") {
             controller.enqueue(encoder.encode(chatChunkSse({ id: responseId, created, model, delta: { content: event.value } })));
           } else if (event.type === "thinking") {
@@ -838,10 +1119,31 @@ export class CursorExecutor extends BaseExecutor {
     };
   }
 
+  sessionFailure(body, message, status) {
+    return {
+      response: new Response(JSON.stringify({
+        error: { message, type: status === HTTP_STATUS.UNAUTHORIZED ? "auth_error" : "invalid_request_error", code: "" },
+      }), { status, headers: { "Content-Type": "application/json" } }),
+      url: `${PROVIDER_OAUTH.cursor?.agentEndpoint || ""}${AGENT_RUN_PATH}`,
+      headers: {},
+      transformedBody: body,
+    };
+  }
+
   async execute({ model, body, stream, credentials, signal, log, proxyOptions = null }) {
+    if (isEncryptedCursorSecret(credentials?.accessToken)) {
+      return this.sessionFailure(
+        body,
+        "Cursor access token is still encrypted at rest (cursor-safe-storage). Import the decrypted session.",
+        HTTP_STATUS.BAD_REQUEST,
+      );
+    }
+    if (cursorSessionNeedsRefresh(credentials)) {
+      return this.sessionFailure(body, "Cursor session expired", HTTP_STATUS.UNAUTHORIZED);
+    }
     if (isAgentCapableRequest(body)) {
       try {
-        return await this.executeAgent({ model, body, stream, credentials, signal, log });
+        return await this.executeAgent({ model, body, stream, credentials, signal, log, proxyOptions });
       } catch (error) {
         return {
           response: new Response(JSON.stringify({
@@ -1280,8 +1582,29 @@ export class CursorExecutor extends BaseExecutor {
     });
   }
 
-  async refreshCredentials() {
-    return null;
+  async refreshCredentials(credentials, log) {
+    const psd = credentials?.providerSpecificData || {};
+    const refreshed = await refreshCursorSession({
+      refreshToken: credentials?.refreshToken,
+      dpopJwk: psd.dpopJwk,
+      proxyOptions: psd.connectionProxyUrl ? {
+        connectionProxyEnabled: psd.connectionProxyEnabled !== false,
+        connectionProxyUrl: psd.connectionProxyUrl,
+        connectionNoProxy: psd.connectionNoProxy,
+        strictProxy: psd.strictProxy === true,
+      } : null,
+    });
+    if (!refreshed?.accessToken) {
+      if (refreshed?.error) log?.warn?.("CURSOR", `session refresh failed: ${refreshed.error}`);
+      return null;
+    }
+    // Leave providerSpecificData untouched. It holds the DPoP key, and the
+    // request-time proxy fields must not be written back onto the connection.
+    return {
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken,
+      expiresIn: refreshed.expiresIn,
+    };
   }
 }
 

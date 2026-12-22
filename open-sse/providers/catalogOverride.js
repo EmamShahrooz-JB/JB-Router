@@ -1,26 +1,28 @@
 // Read side of the model catalog synced from models.dev.
 //
-// The file is the source of truth; the only thing held in memory is a parsed
-// copy dropped as soon as the file's mtime changes. getCapabilitiesForModel is
-// synchronous and runs per request, so the hot path is one stat (~1us) and the
-// parse (~0.1ms on a ~18KB file) only reruns after a sync.
+// Cloudflare Workers edition: the catalog document lives in the Durable
+// Object's SQLite store (see src/lib/platform/blobStore.js) instead of a file.
+// The only thing held in memory is a parsed copy, dropped as soon as the stored
+// document's `updatedAt` changes. getCapabilitiesForModel is synchronous and
+// runs per request, so the hot path is one indexed row read and the parse only
+// reruns after a sync.
 
-import fs from "node:fs";
-import path from "node:path";
-import { DATA_DIR } from "@/lib/dataDir.js";
+import { readBlob, statBlob } from "@/lib/platform/blobStore.js";
 
-export const CATALOG_FILE = path.join(DATA_DIR, "model-catalog.json");
+export const CATALOG_FILE = "model-catalog.json";
 // Trimmed upstream catalog, read by the add-models skill (not by the router).
-export const CATALOG_RAW_FILE = path.join(DATA_DIR, "model-catalog-raw.json");
+export const CATALOG_RAW_FILE = "model-catalog-raw.json";
 
-// Schema of the file this module reads. The writer stamps it; a file carrying an
-// older value predates provider-scoped modality keys, and its flat keys are not
-// looked up here, so the sync rebuilds it instead of asking upstream for a 304.
-export const CATALOG_VERSION = 2;
+// Older versions are rebuilt even when the upstream ETag is unchanged; v3 also
+// carries the per-provider list prices read by pricingRepo.
+export const CATALOG_VERSION = 3;
 
-const EMPTY = { models: {}, providers: {} };
+const EMPTY = { models: {}, providers: {}, prices: {} };
 let cache = EMPTY;
 let cachedMtime = -1;
+// The stat itself is cheap, but there is no reason to repeat it within a burst.
+let lastStatAt = 0;
+const STAT_INTERVAL_MS = 2000;
 
 // "zai-org/GLM-4.6V:free" -> "glm-4.6v"
 function baseId(model) {
@@ -30,9 +32,15 @@ function baseId(model) {
 }
 
 function load() {
+  const now = Date.now();
+  if (cachedMtime !== -1 && now - lastStatAt < STAT_INTERVAL_MS) return cache;
+  lastStatAt = now;
+
   let mtime;
   try {
-    mtime = fs.statSync(CATALOG_FILE).mtimeMs;
+    const meta = statBlob(CATALOG_FILE);
+    if (!meta) throw new Error("missing");
+    mtime = meta.updatedAt;
   } catch {
     cache = EMPTY;
     cachedMtime = -1;
@@ -42,8 +50,8 @@ function load() {
 
   cachedMtime = mtime;
   try {
-    const parsed = JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8"));
-    cache = { models: parsed?.models || {}, providers: parsed?.providers || {} };
+    const parsed = JSON.parse(readBlob(CATALOG_FILE));
+    cache = { models: parsed?.models || {}, providers: parsed?.providers || {}, prices: parsed?.prices || {} };
   } catch {
     cache = EMPTY;
   }
@@ -69,9 +77,17 @@ export function getCatalogLimits(provider, model) {
   return byProvider[model] || byProvider[baseId(model)] || null;
 }
 
+// List price published upstream for this provider + model, in the same shape as
+// MODEL_PRICING. Server only (pricingRepo); null when the catalog has none.
+export function getCatalogPricing(provider, model) {
+  if (!provider || !model) return null;
+  return load().prices[`${provider}:${baseId(model)}`] || null;
+}
+
 // Force a re-read on the next lookup (called right after a sync writes the file).
 export function invalidateCatalog() {
   cachedMtime = -1;
+  lastStatAt = 0;
 }
 
 // Hand the reader to capabilities.js. That module is bundled into the browser

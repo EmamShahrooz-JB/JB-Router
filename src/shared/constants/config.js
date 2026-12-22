@@ -1,35 +1,20 @@
-import pkg from "../../../package.json" with { type: "json" };
+import { APP_INFO } from "./appInfo.gen.js";
 
-// App configuration
+// App configuration. Name and version come from the generated app info
+// (package.json + jb.config.json), never from literals in the UI.
 export const APP_CONFIG = {
-  name: "JB-Router",
-  description: "AI Infrastructure Management",
-  version: pkg.version,
+  name: APP_INFO.name,
+  description: APP_INFO.tagline,
+  version: APP_INFO.version,
 };
 
-// GitHub configuration
-export const GITHUB_CONFIG = {
-  changelogUrl: "https://raw.githubusercontent.com/EmamShahrooz-JB/JB-Router/refs/heads/master/CHANGELOG.md",
-  donateUrl: "https://github.com/EmamShahrooz-JB/JB-Router",
-};
-
-// Updater configuration
-export const UPDATER_CONFIG = {
-  npmPackageName: "jb-router",
-  installCmd: "npm i -g jb-router",
-  installCmdLatest: "npm i -g jb-router@latest --prefer-online",
-  shutdownCountdownSec: 3,
-  exitDelayMs: 500,
-  statusPort: 20129,
-  statusPollIntervalMs: 1000,
-  statusLogTailLines: 8,
-  installRetries: 3,
-  installRetryDelayMs: 5000,
-  lingerAfterDoneMs: 30000,
-  waitForExitMinMs: 5000,
-  waitForExitMaxMs: 20000,
-  waitForExitCheckMs: 500,
-  appPort: 20128,
+// Project links
+export const PROJECT_CONFIG = {
+  repositoryUrl: APP_INFO.repository,
+  releasesUrl: `${APP_INFO.repository}/releases`,
+  issuesUrl: `${APP_INFO.repository}/issues`,
+  // Served from this deployment's own static assets (see vite.config.ts).
+  changelogUrl: "/changelog.md",
 };
 
 // Theme configuration
@@ -83,27 +68,11 @@ export const QUOTA_AUTOPING_CONFIG = {
       resetAtDriftMs: 30000,
       minPingIntervalMs: 600000,
       skipWhenBlockingQuotaExhausted: true,
-      // Free and Plus Codex accounts both expose gpt-5.5; avoid fallback probes that waste requests.
-      pingModel: "gpt-5.5",
+      // gpt-5.6-terra is the lightweight model for auto-pinging Codex 5h reset window.
+      pingModel: "gpt-5.6-terra",
       pingText: "hi",
       pingInstructions: "Reply with OK.",
       pingReasoningEffort: "none",
     },
   },
 };
-
-// Re-export from providers.js for backward compatibility
-export {
-  FREE_PROVIDERS,
-  OAUTH_PROVIDERS,
-  APIKEY_PROVIDERS,
-  WEB_COOKIE_PROVIDERS,
-  AI_PROVIDERS,
-  AUTH_METHODS,
-} from "./providers.js";
-
-// Re-export from models.js for backward compatibility
-export {
-  PROVIDER_MODELS,
-  AI_MODELS,
-} from "./models.js";

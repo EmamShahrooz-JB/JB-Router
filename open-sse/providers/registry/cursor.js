@@ -24,9 +24,22 @@ export default {
       "User-Agent": "connect-es/1.6.1",
     },
     clientVersion: "3.12.17",
+    usage: {
+      url: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+      planInfoUrl: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo",
+      authUsageUrl: "https://api2.cursor.sh/auth/usage",
+    },
   },
   models: [
     { id: "default", name: "Auto (Server Picks)" },
+    // Account catalog ids. grok-4.7 is server-issued and is not in the 3.34 app bundle; the older ids are. GetUsableModels cannot refresh this list from a pod that has no direct Cursor egress.
+    { id: "grok-4.7", name: "Grok 4.7" },
+    { id: "grok-4.6", name: "Grok 4.6" },
+    { id: "grok-4.5", name: "Grok 4.5" },
+    { id: "grok-4", name: "Grok 4" },
+    { id: "grok-3", name: "Grok 3" },
+    { id: "grok-composer-2.5", name: "Grok Composer 2.5" },
+    { id: "grok-composer-2", name: "Grok Composer 2" },
     { id: "claude-4.5-opus-high-thinking", name: "Claude 4.5 Opus High Thinking" },
     { id: "claude-4.5-opus-high", name: "Claude 4.5 Opus High" },
     { id: "claude-4.5-sonnet-thinking", name: "Claude 4.5 Sonnet Thinking" },
@@ -54,5 +67,8 @@ export default {
       accessToken: "cursorAuth/accessToken",
       machineId: "storage.serviceMachineId",
     },
+  },
+  features: {
+    usage: true,
   },
 };

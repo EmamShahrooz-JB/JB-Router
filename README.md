@@ -1,196 +1,84 @@
-<div align="center">
-
 # JB-Router
 
-**Self-hosted AI router & dashboard, running entirely on Cloudflare Workers.**
+**One endpoint for all your AI providers — running on Cloudflare Workers.**
 
-One endpoint for all your AI providers — connect Claude Code, Cursor, Codex, Cline,
-Antigravity, Gemini, OpenCode, Copilot and more to 40+ providers and 100+ models,
-with a full web dashboard, usage analytics, combos and durable storage.
+JB-Router is an AI gateway with a dashboard. You connect your provider accounts and API keys once; your tools then talk to a single OpenAI-, Anthropic- and Gemini-compatible address. JB-Router picks the account, translates between API formats, falls back when a provider fails, and records usage.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
-![Platform](https://img.shields.io/badge/platform-Cloudflare%20Workers-orange)
-![Next.js](https://img.shields.io/badge/Next.js-16-black)
-![Storage](https://img.shields.io/badge/storage-Durable%20Objects%20%2B%20SQLite-blue)
+It is a Cloudflare Workers port of [9router](https://github.com/decolua/9router) (MIT), created by **EmamShahrooz-JB**. There is no server to run: the Worker, its database and its scheduled jobs all live in your own Cloudflare account.
 
-</div>
+## What you get
 
----
+- `/v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1beta/models/*`, embeddings, images, speech and search endpoints
+- Format translation between OpenAI, Anthropic, Gemini and provider-specific APIs
+- Combos (ordered fallback chains), account rotation, quota tracking, usage and cost reports
+- A dashboard for providers, API keys, combos, CLI tool setup, logs and settings
+- Password login with lockout, optional OIDC single sign-on
+- A **JB-Router** page that shows the live state of the deployment, and an **About** page
 
-## What is JB-Router?
+## Requirements
 
-JB-Router is a **Cloudflare Workers port of [JB-Router](github.com/EmamShahrooz-JB/JB-Router)** —
-the same Next.js App Router application (same UI, same routing engine, same provider
-registry), compiled with [OpenNext](https://opennext.js.org/cloudflare) and served from a
-single Worker:
+- A Cloudflare account. The free plan works: JB-Router uses one Worker, static assets and one SQLite-backed Durable Object.
+- Node.js 22.19 or newer.
 
-- **No server to run.** Deploy once to your own Cloudflare account — no VM, no Docker, no
-  port forwarding.
-- **State lives in a Durable Object.** Provider connections, API keys, settings, usage
-  history and combos are stored in SQLite inside a Durable Object (`RouterDatabase`), so
-  the app is durable across cold starts and deploys.
-- **OpenAI-compatible gateway.** Point any client at `https://<your-worker>/v1` and talk to
-  any connected provider with an API key you create in the dashboard.
-- **Full dashboard.** Providers, models, combos, usage stats, request logs, quotas, CLI tool
-  configuration and translation tools — all server-rendered by the Worker.
-
-## Features
-
-| Area | What you get |
-| --- | --- |
-| **Providers** | 40+ providers (Anthropic, Gemini/Antigravity, OpenAI-compatible endpoints, Copilot, Cline, Codex, NVIDIA, Cloudflare AI, and many more) with a registry-driven model catalog |
-| **Gateway** | OpenAI-compatible `/v1/chat/completions`, `/v1/embeddings`, `/v1/images`, `/v1/audio`, plus native Claude and Gemini endpoints |
-| **Combos** | Route a request across several models with automatic fallback, capability-aware ordering and fusion |
-| **Resilience** | Per-connection model cooldowns, account fallback, retry/backoff config, structured error surfacing (`upstream_status`, `Retry-After`) |
-| **Dashboard** | Providers, models, combos, keys, usage stats & charts, request details, quota views, console log, CLI tools |
-| **Storage** | Durable Object SQLite, migrations included, single source of truth per deployment |
-| **Security** | Password login with signed cookies, per-key API auth, `requireApiKey` gate, secure-cookie flag |
-
-## One-click install (no CLI, no Git)
-
-Paste your own Cloudflare API token into the web deployer and JB-Router is installed on **your**
-account in about 20 seconds — Worker, static assets, Durable Object and the two secrets:
-
-**→ https://jb-deployer.jb-router.workers.dev**
-
-The page runs on a small Worker (`deployer/`) because `api.cloudflare.com` sends no CORS headers —
-so the browser cannot talk to it directly. The proxy uses *your* token only for the requests you
-trigger, stores nothing and logs nothing (see [`deployer/README.md`](./deployer/README.md) for the
-full security model, the reverse-engineered upload protocol and the tests). Requires a Cloudflare
-**Workers Paid** plan, because the app bundle is larger than the 3 MB free-plan script limit.
-
-## Quick start (deploy your own)
+## Deploy
 
 ```bash
 git clone https://github.com/EmamShahrooz-JB/JB-Router.git
 cd JB-Router
 npm install
 
-# 1. Authenticate Wrangler with your Cloudflare account
 npx wrangler login
-
-# 2. Set the two runtime secrets (never commit these)
-npx wrangler secret put JWT_SECRET          # long random string
-npx wrangler secret put INITIAL_PASSWORD    # dashboard password you will log in with
-
-# 3. Build the Next.js app and package it for Workers
-npm run workers:build
-
-# 4. Deploy
-npm run workers:deploy
+npx wrangler secret put INITIAL_PASSWORD   # the dashboard password; choose a long one
+npm run deploy
 ```
 
-Open `https://<your-worker>.<your-subdomain>.workers.dev/login` and log in with
-`INITIAL_PASSWORD`.
+`npm run deploy` runs the tests, builds the dashboard and the Worker, checks the bundle, and publishes. Wrangler prints the address, for example `https://jb-router.<your-subdomain>.workers.dev`.
 
-Then:
+Open that address, sign in with the password you set, then:
 
-1. **Providers → add a connection** (OAuth or API key) for the provider you want.
-2. **Endpoint → create an API key** and copy the endpoint URL.
-3. Use `https://<your-worker>.<your-subdomain>.workers.dev/v1` as the base URL in any
-   OpenAI-compatible client.
+1. **Providers** → connect at least one provider.
+2. **Endpoint & Key** → create an API key.
+3. **CLI Tools** → copy the ready-made configuration for your tool.
 
-> **Low-memory build hosts:** if the OpenNext bundle step is OOM-killed on a small machine,
-> run the Next build first (`npm run build`), then
-> `npx opennextjs-cloudflare build --skipNextBuild`, and deploy the produced `.open-next`
-> artifact. `WORKERS.md` documents the exact commands used for this port.
+To deploy from GitHub instead, add the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the workflow in `.github/workflows/deploy.yml` deploys every push to `main`. Set `INITIAL_PASSWORD` once with `wrangler secret put` — it is never stored in the repository.
 
-## Local development
+## Use it
 
 ```bash
-# .dev.vars (git-ignored) — local secrets for `wrangler dev`
-JWT_SECRET=dev-secret
-INITIAL_PASSWORD=dev-password
-
-npm run workers:dev     # wrangler dev, local Durable Object + SQLite state
-npm run workers:test    # smoke tests against a running instance (TEST_URL / INITIAL_PASSWORD)
+curl https://<your-worker>/v1/chat/completions \
+  -H "Authorization: Bearer <your JB-Router key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"<provider>/<model>","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-Useful scripts:
+| Client type | Base URL |
+|---|---|
+| OpenAI-compatible | `https://<your-worker>/v1` |
+| Anthropic SDKs | `https://<your-worker>` |
+| Gemini SDKs | `https://<your-worker>/v1beta` |
 
-| Script | Purpose |
-| --- | --- |
-| `npm run dev` | Plain Next.js dev server (no Workers runtime) |
-| `npm run build` | Next.js production build |
-| `npm run workers:build` | OpenNext + Wrangler build for Workers |
-| `npm run workers:dev` | Local Worker with Durable Object storage |
-| `npm run workers:deploy` | Deploy to your Cloudflare account |
-| `npm run workers:test` | End-to-end smoke tests (auth, dashboard, API, CRUD) |
-| `npm run workers:test:actors` | Durable Object isolation / concurrency regression test |
+## Develop locally
 
-Unit tests live in `tests/unit` and run with Vitest (`npm install --prefix tests`, then
-`npx vitest run --root tests`).
-
-## Architecture
-
-```
-Browser / AI clients
-        │
-        ▼
- Cloudflare Worker  (cloudflare-worker.js)
-        │  routes every request through one Durable Object
-        ▼
- RouterDatabase DO  ──  SQLite: connections, keys, settings, usage, combos
-        │  runs the OpenNext-compiled Next.js handler
-        ▼
- .open-next/worker.js  ──  App Router pages, API routes, provider executors
-        │
-        ▼
- Provider upstreams (Anthropic, Google, OpenAI-compatible, …)
+```bash
+cp .dev.vars.example .dev.vars   # then set INITIAL_PASSWORD
+npm run dev                      # builds the dashboard, serves everything on http://localhost:8787
+npm run dev:web                  # optional: dashboard with hot reload on :5173 (proxies the API to :8787)
+npm test                         # unit tests
+npm run build                    # production build + bundle check, no deploy
 ```
 
-- **`cloudflare-worker.js`** — Worker entry point; resolves the singleton Durable Object
-  (`jb-router-primary`) and dispatches requests through it.
-- **`src/lib/db/adapters/durableSqliteAdapter.js`** — the durable-SQLite driver used in the
-  Worker; the Durable Object owns the database actor-locally.
-- **`src/lib/network/internalApi.js`** — internal request transport used by dashboard probes
-  (in-process dispatch on Workers, loopback on Node).
-- **`open-sse/`** — provider registry, executors, translators, streaming and error handling.
-- **`src/app/(dashboard)/`** — the dashboard UI.
+## Documentation
 
-Design notes, the Workers-specific bug history and verification evidence are in
-[`WORKERS.md`](./WORKERS.md).
+- [docs/SECRETS.md](docs/SECRETS.md) — which secrets exist, how to set, rotate and reset them
+- [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) — every configuration variable
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the Worker, the Durable Object and the dashboard fit together
+- [docs/LIMITATIONS.md](docs/LIMITATIONS.md) — what differs from the desktop original, and why
+- [CHANGELOG.md](CHANGELOG.md)
 
-## Configuration
+## Branding and version
 
-Runtime variables are set through Wrangler (`vars` in `wrangler.jsonc` or
-`wrangler secret put`):
+The name, tagline, creator and repository live in `jb.config.json`; the version lives in `package.json`. Both are read at build time, so the dashboard, the API and the manifest always agree.
 
-| Name | Purpose |
-| --- | --- |
-| `JWT_SECRET` | Signs dashboard session cookies (secret) |
-| `INITIAL_PASSWORD` | First-login dashboard password (secret; change it in Profile) |
-| `DATA_DIR` | Filesystem scratch path used by legacy import/backup paths on Workers (`/tmp/.jb-router`) |
-| `AUTH_COOKIE_SECURE` | Set `"true"` on HTTPS deployments so session cookies are `Secure` |
-| `ROUTER_DATABASE` | Durable Object binding for the database (configured in `wrangler.jsonc`) |
+## License and credit
 
-`.env.example` documents the Node/self-hosted equivalent.
-
-## Releases & related projects
-
-| | |
-| --- | --- |
-| **Deploy-ready build** | [`v0.5.89`](https://github.com/EmamShahrooz-JB/JB-Router/releases/tag/v0.5.89) — `jb-router-v0.5.89-opennext-bundle.zip` (unzip and `wrangler deploy`) |
-| **CLI** | `cli/` is published as the [`jb-router-cli`](https://www.npmjs.com/package/jb-router-cli) npm package (bin: `jb-router`). Publishing runs from the *Publish CLI to npm* workflow with an `NPM_TOKEN` secret, because the CLI embeds a full production build |
-| **Web deployer** | [`deployer/`](./deployer) — the `jb-deployer` Worker that installs JB-Router on any account from the browser (live: <https://jb-deployer.jb-router.workers.dev>) |
-| **Updates** | An installed panel checks GitHub hourly for a newer release and offers it in the sidebar: one click opens the deployer with that Worker's name prefilled, replaces the code and assets, and keeps your data, providers and dashboard password |
-
-## Credits & attribution
-
-JB-Router is a **Cloudflare Workers port of [JB-Router](github.com/EmamShahrooz-JB/JB-Router)**
-by [decolua](https://github.com/decolua) and contributors. The dashboard UI, provider
-registry, routing/combo engine and translators originate from that project; this repository
-adds the Workers runtime port (Durable Object SQLite storage, OpenNext packaging, internal
-request transport, probe/health fixes) and the JB-Router branding.
-
-Upstream documentation is kept in [`gitbook/`](./gitbook), [`README.zh-CN.md`](./README.zh-CN.md)
-and [`i18n/`](./i18n) and may still reference JB-Router naming.
-
-## License
-
-[MIT](./LICENSE) — original copyright © 2024-2026 decolua and contributors (JB-Router),
-JB-Router modifications © 2026 EmamShahrooz-JB and contributors.
-
-## Security
-
-Please do not report security issues in public issues — see [`SECURITY.md`](./SECURITY.md).
+MIT — see [LICENSE](LICENSE). JB-Router is based on 9router v0.6.3 by decolua and contributors; the original license text is kept in [LICENSE.upstream](LICENSE.upstream).

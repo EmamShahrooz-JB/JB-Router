@@ -54,7 +54,7 @@ function stubText({ name, mime, bytes, reason }) {
 }
 
 export function buildMultipartFile(buffer, { fieldName = "file", fileName, mediaType } = {}) {
-  const boundary = `----jb-routerQoder${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const boundary = `----JbRouterQoder${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
   const filename = fileName || `upload.${mimeExt(mediaType)}`;
   const head = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${mediaType || "application/octet-stream"}\r\n\r\n`,
@@ -96,6 +96,10 @@ async function defaultUploadImage({ buffer, mediaType, credentials, proxyOptions
     name: credentials.displayName || "",
     email: credentials.email || "",
     machineId: psd.machineId || "",
+  }, {
+    // Qoder's upload signer expects the ASCII decimal multipart length, while
+    // the request body and integrity headers must continue to describe `body`.
+    signatureBody: Buffer.from(String(body.length), "ascii"),
   });
   const headers = {
     ...cosyHeaders,
