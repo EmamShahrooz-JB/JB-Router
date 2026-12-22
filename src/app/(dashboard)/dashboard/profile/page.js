@@ -232,8 +232,21 @@ export default function ProfilePage() {
     }
   };
 
+  // The server asks for the current password whenever one is in effect: a
+  // password set here ("custom") or the INITIAL_PASSWORD secret ("initial").
+  const passwordState = settings.passwordState || (settings.hasPassword ? "custom" : "unset");
+  const needsCurrentPassword = passwordState !== "unset";
+
   const handlePasswordChange = async (e) => {
     e.preventDefault();
+    if (needsCurrentPassword && !passwords.current) {
+      setPassStatus({ type: "error", message: "Enter your current password" });
+      return;
+    }
+    if (passwords.new.length < 8) {
+      setPassStatus({ type: "error", message: "The new password must be at least 8 characters long" });
+      return;
+    }
     if (passwords.new !== passwords.confirm) {
       setPassStatus({ type: "error", message: "Passwords do not match" });
       return;
@@ -255,6 +268,7 @@ export default function ProfilePage() {
       const data = await res.json();
 
       if (res.ok) {
+        setSettings((prev) => ({ ...prev, hasPassword: data.hasPassword === true, passwordState: data.passwordState || "custom" }));
         setPassStatus({ type: "success", message: "Password updated successfully" });
         setPasswords({ current: "", new: "", confirm: "" });
       } else {
@@ -884,31 +898,31 @@ export default function ProfilePage() {
             </div>
             {settings.requireLogin === true && (
               <form onSubmit={handlePasswordChange} className="flex flex-col gap-4 pt-4 border-t border-border/50">
-                {settings.hasPassword && (
+                {needsCurrentPassword && (
                   <div className="flex flex-col gap-2">
                     <label className="text-xs sm:text-sm font-medium">Current Password</label>
                     <Input
                       type="password"
                       placeholder="Enter current password"
+                      autoComplete="current-password"
                       value={passwords.current}
                       onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
                       required
                     />
+                    {passwordState === "initial" && (
+                      <p className="text-xs text-text-muted">
+                        You have not set a password here yet. The current password is the one you sign in with (the initial password of this deployment).
+                      </p>
+                    )}
                   </div>
                 )}
-                {/* {!settings.hasPassword && (
-                  <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
-                    <p className="text-sm text-blue-600 dark:text-blue-400">
-                      Setting password for the first time. Leave current password empty or use default: <code className="bg-blue-500/20 px-1 rounded">123456</code>
-                    </p>
-                  </div>
-                )} */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-2">
                     <label className="text-xs sm:text-sm font-medium">New Password</label>
                     <Input
                       type="password"
-                      placeholder="Enter new password"
+                      placeholder="At least 8 characters"
+                      autoComplete="new-password"
                       value={passwords.new}
                       onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
                       required
@@ -919,6 +933,7 @@ export default function ProfilePage() {
                     <Input
                       type="password"
                       placeholder="Confirm new password"
+                      autoComplete="new-password"
                       value={passwords.confirm}
                       onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
                       required
@@ -934,7 +949,7 @@ export default function ProfilePage() {
 
                 <div className="pt-2">
                   <Button type="submit" variant="primary" loading={passLoading} className="w-full sm:w-auto">
-                    {settings.hasPassword ? "Update Password" : "Set Password"}
+                    {needsCurrentPassword ? "Update Password" : "Set Password"}
                   </Button>
                 </div>
               </form>

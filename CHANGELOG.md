@@ -3,6 +3,20 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.4
+
+Fixes changing the password.
+
+### Fixed
+- Changing the dashboard password failed with "Current password required" as long as no password had been set in the dashboard, that is, while the initial password of the deployment was still in use. The form did not show the "Current password" field in that case. It now does, and explains that the current password is the one you sign in with.
+- A wrong current password sent you to the sign-in page and back instead of showing a message. It now shows "Invalid current password" and keeps what you typed.
+- The form reports a missing current password or a new password shorter than 8 characters before sending anything.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.1.3
 
 A new logo.

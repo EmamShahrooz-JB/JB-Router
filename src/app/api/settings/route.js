@@ -32,7 +32,10 @@ export async function GET() {
       ...safeSettings, 
       enableRequestLogs,
       enableTranslator,
-      hasPassword: !!password
+      hasPassword: !!password,
+      // "custom" | "initial" | "unset". The form asks for the current password
+      // in both "custom" and "initial" (the INITIAL_PASSWORD secret).
+      passwordState: await getPasswordState()
     }, { headers: SETTINGS_RESPONSE_HEADERS });
   } catch (error) {
     console.log("Error getting settings:", error);
@@ -107,7 +110,9 @@ export async function PATCH(request) {
           return NextResponse.json({ error: "Current password required" }, { status: 400 });
         }
         if (!(await verifyDashboardPassword(body.currentPassword))) {
-          return NextResponse.json({ error: "Invalid current password" }, { status: 401 });
+          // 403, not 401: the dashboard treats a 401 as an expired session and
+          // sends the user to the sign-in page, which hid this message.
+          return NextResponse.json({ error: "Invalid current password", code: "invalid_password" }, { status: 403 });
         }
       }
       const salt = await bcrypt.genSalt(10);
@@ -150,6 +155,7 @@ export async function PATCH(request) {
     safeSettings.requireLogin = await isLoginRequired();
     safeSettings.canDisableLogin = isLoginDisableAllowed();
     safeSettings.hasPassword = !!password;
+    safeSettings.passwordState = await getPasswordState();
     return NextResponse.json(safeSettings, { headers: SETTINGS_RESPONSE_HEADERS });
   } catch (error) {
     console.log("Error updating settings:", error);
