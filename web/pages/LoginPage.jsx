@@ -134,9 +134,10 @@ export default function LoginPage() {
 
       <div className="relative z-10 w-full max-w-md jb-page-enter">
         <div className="mb-7 flex flex-col items-center text-center">
-          <BrandMark size={56} className="rounded-[17px] shadow-lg ring-1 ring-black/5 dark:ring-white/10" />
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight text-text-main">{APP_INFO.name}</h1>
-          <p className="mt-1 text-sm text-text-muted">
+          <h1 className="text-text-main">
+            <BrandMark variant="wordmark" size={38} title={APP_INFO.name} className="max-w-full" />
+          </h1>
+          <p className="mt-3 text-sm text-text-muted">
             {status.setupRequired
               ? "One step left before you can sign in"
               : oidcAvailable && !passwordAvailable

@@ -117,9 +117,8 @@ export default function Sidebar({ onClose }) {
       {/* Logo */}
       <div className="px-5 pt-5 pb-3 flex flex-col gap-2">
         <Link href="/dashboard" onClick={onClose} className="jb-focus flex items-center gap-3 rounded-[14px] group">
-          <BrandMark size={36} className="shrink-0 rounded-[11px] ring-1 ring-black/5 dark:ring-white/10 transition-transform duration-300 group-hover:scale-105" />
-          <div className="flex flex-col min-w-0">
-            <span className="text-lg font-semibold tracking-tight text-text-main truncate">{APP_CONFIG.name}</span>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <BrandMark variant="wordmark" size={23} title={APP_CONFIG.name} className="text-text-main transition-transform duration-300 origin-left group-hover:scale-[1.03]" />
             <span className="text-xs text-text-muted">v{APP_CONFIG.version}</span>
           </div>
         </Link>

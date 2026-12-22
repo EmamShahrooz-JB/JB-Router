@@ -15,10 +15,11 @@ export default function AboutPage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <section className="flex flex-col items-center gap-3 rounded-[24px] lg-surface px-5 py-8 text-center">
-        <BrandMark size={64} className="rounded-[19px] shadow-lg ring-1 ring-black/5 dark:ring-white/10" />
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-text-main">{APP_INFO.name}</h1>
-          <p className="mt-0.5 text-sm text-text-muted">{APP_INFO.tagline}</p>
+          <h1 className="flex justify-center text-text-main">
+            <BrandMark variant="wordmark" size={34} title={APP_INFO.name} className="max-w-full" />
+          </h1>
+          <p className="mt-2.5 text-sm text-text-muted">{APP_INFO.tagline}</p>
         </div>
         <p className="max-w-xl text-sm leading-relaxed text-text-muted">{APP_INFO.description}</p>
         <div className="flex flex-wrap items-center justify-center gap-2">

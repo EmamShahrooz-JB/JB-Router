@@ -126,11 +126,9 @@
 /* Focus ring that is visible on every surface (keyboard users). */
 .jb-focus:focus-visible { outline: 2px solid var(--color-primary, #e8590c); outline-offset: 2px; }
 
-/* Brand mark: the three routes draw themselves once when the mark appears. */
-@keyframes jb-route-draw { from { stroke-dashoffset: 16; opacity: 0.2; } to { stroke-dashoffset: 0; opacity: 1; } }
-.jb-mark-route { stroke-dasharray: 16; animation: jb-route-draw 700ms var(--jb-ease-out, ease-out) both; }
-.jb-mark-route:nth-of-type(3) { animation-delay: 90ms; }
-.jb-mark-route:nth-of-type(4) { animation-delay: 180ms; }
+/* Brand mark: the route between the two dots draws itself once when the mark appears. */
+@keyframes jb-route-draw { from { transform: scaleX(0); opacity: 0.2; } to { transform: scaleX(1); opacity: 1; } }
+.jb-mark-route { transform-box: fill-box; transform-origin: left center; animation: jb-route-draw 600ms 120ms var(--jb-ease-out, ease-out) both; }
 
 /* ---------- Accessibility: honour reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {

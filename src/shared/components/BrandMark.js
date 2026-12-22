@@ -1,52 +1,46 @@
 "use client";
 
-import { useId } from "react";
 import PropTypes from "prop-types";
+import { BRAND_CORAL, MONOGRAM, WORDMARK } from "./brandArt";
 
 /**
- * JB-Router logo mark: one inbound node fanning out to three providers.
- * Inline SVG so it needs no network request and follows the size prop.
+ * JB-Router logo, drawn inline so it needs no request and follows the theme:
+ * the letters take the current text colour, the route keeps the brand colour.
+ *
+ * `size` is the height in pixels; the width follows from the artwork.
+ * variant "monogram" is J and B joined by the route, "wordmark" is the full name.
+ * Pass an empty `title` where the name is already written next to the mark.
  */
-export default function BrandMark({ size = 36, className = "", title = "JB-Router" }) {
-  // Each mark needs its own gradient id: when two marks share one id the browser
-  // resolves it to the first, and a gradient inside a hidden element (the
-  // collapsed sidebar on phones) paints nothing.
-  const gradientId = `jb-brand-gradient-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+export default function BrandMark({ size = 28, variant = "monogram", className = "", title = "JB-Router", animate = true }) {
+  const art = variant === "wordmark" ? WORDMARK : MONOGRAM;
+  const [x, y, w, h] = art.viewBox;
+  const [dx, dy, dw, dh, dr] = art.dash;
   return (
     <svg
-      width={size}
       height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      role="img"
-      aria-label={title}
+      width={Math.round((size * w) / h * 100) / 100}
+      viewBox={`${x} ${y} ${w} ${h}`}
+      {...(title ? { role: "img", "aria-label": title } : { "aria-hidden": true })}
       className={className}
     >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#f08a5d" />
-          <stop offset="1" stopColor="#b83b5e" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill={`url(#${gradientId})`} />
-      <g stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M9 16h5" />
-        <path className="jb-mark-route" d="M14 16c4 0 4-7 9-7" />
-        <path className="jb-mark-route" d="M14 16h9" />
-        <path className="jb-mark-route" d="M14 16c4 0 4 7 9 7" />
-      </g>
-      <g fill="#fff">
-        <circle cx="8" cy="16" r="2.6" />
-        <circle cx="24" cy="9" r="2.2" />
-        <circle cx="24" cy="16" r="2.2" />
-        <circle cx="24" cy="23" r="2.2" />
-      </g>
+      <path d={art.letters} fill="currentColor" />
+      {art.dots.map(([cx, cy, r]) => (
+        <circle key={cx} cx={cx} cy={cy} r={r} fill={BRAND_CORAL} />
+      ))}
+      <rect className={animate ? "jb-mark-route" : undefined} x={dx} y={dy} width={dw} height={dh} rx={dr} fill={BRAND_CORAL} />
     </svg>
   );
 }
 
 BrandMark.propTypes = {
   size: PropTypes.number,
+  variant: PropTypes.oneOf(["monogram", "wordmark"]),
   className: PropTypes.string,
   title: PropTypes.string,
+  animate: PropTypes.bool,
 };
+
+/** The full "JB-Router" wordmark. */
+export function BrandWordmark(props) {
+  return <BrandMark {...props} variant="wordmark" />;
+}

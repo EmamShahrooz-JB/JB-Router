@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-on-dark.svg">
+    <img src="docs/assets/wordmark.svg" alt="JB-Router" height="64">
+  </picture>
+</p>
+
 # JB-Router
 
 **One endpoint for all your AI providers — running on Cloudflare Workers.**

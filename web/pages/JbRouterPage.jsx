@@ -129,7 +129,7 @@ export default function JbRouterPage() {
       {/* Hero */}
       <section className="flex flex-col gap-4 rounded-[24px] lg-surface p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <BrandMark size={52} className="shrink-0 rounded-[16px] shadow-md ring-1 ring-black/5 dark:ring-white/10" />
+          <BrandMark size={30} title="" className="shrink-0 text-text-main" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight text-text-main">{APP_INFO.name}</h1>

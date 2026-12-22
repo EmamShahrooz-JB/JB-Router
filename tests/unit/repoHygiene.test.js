@@ -37,4 +37,13 @@ describe("repository hygiene", () => {
     expect(config).not.toMatch(/custom_domain/);
     expect(config).toMatch(/"workers_dev"\s*:\s*true/);
   });
+
+  it("every icon the page and the web manifest point to exists", () => {
+    const manifest = JSON.parse(readFileSync(join(root, "public/manifest.webmanifest"), "utf8"));
+    const html = readFileSync(join(root, "web/index.html"), "utf8");
+    const linked = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g)].map((m) => m[1]);
+    const files = [...manifest.icons.map((icon) => icon.src), ...linked];
+    expect(files.length).toBeGreaterThan(3);
+    for (const file of files) expect(existsSync(join(root, "public", file)), `${file} is missing`).toBe(true);
+  });
 });

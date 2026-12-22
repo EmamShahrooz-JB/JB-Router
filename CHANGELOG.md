@@ -3,6 +3,23 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.3
+
+A new logo.
+
+### Changed
+- New JB-Router logo: the name with a route (dot, dash, dot) in place of the hyphen, and a matching "J-B" mark. It is used in the sidebar, on the sign-in and About pages, in the loading screen, as the browser tab icon and as the app icon.
+- The logo follows the light and dark themes; the tab icon follows the browser's theme.
+- The app icons are now also provided as PNG, so "Add to Home Screen" on iOS shows the icon.
+
+### Added
+- The logo files for reuse are in `docs/assets/`.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.1.2
 
 Small corrections found while updating and rolling back a live installation.
