@@ -59,7 +59,7 @@ The first deploy to a new account needs a few seconds before the Durable Object 
 
 ## Addresses and HTTPS
 
-The Worker answers at its `workers.dev` address, or at your own domain when you configure one.
+The Worker answers at its `workers.dev` address, or at your own domain when you configure one. Per-version preview addresses are switched off (`preview_urls`).
 
 Plain HTTP is not served. The API redirects reads to HTTPS and refuses writes with `403 https_required`; the dashboard page moves itself to HTTPS before it loads. Local development over `http://localhost` is unaffected.
 

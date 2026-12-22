@@ -37,6 +37,9 @@
     "run_worker_first": ["/api/*", "/v1", "/v1/*", "/v1beta", "/v1beta/*", "/codex/*", "/responses", "/systemone", "/skills/*"]
   },
 
+  // Per-version preview addresses are off: one address is enough.
+  "preview_urls": false,
+
   // RouterCore: single-writer state + routing engine (SQLite-backed Durable Object).
   "durable_objects": {
     "bindings": [{ "name": "ROUTER_CORE", "class_name": "RouterCore" }],
