@@ -25,9 +25,9 @@ export default function Card({
   return (
     <div
       className={cn(
-        "lg-surface rounded-[18px]",
+        "lg-surface jb-card rounded-[18px]",
         elev && "lg-elevated",
-        hover && "lg-interactive cursor-pointer",
+        hover && "lg-interactive jb-card-hover cursor-pointer",
         paddings[padding],
         className
       )}

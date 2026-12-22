@@ -297,7 +297,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
             ))}
           </div>
         ) : title ? (
-          <div>
+          <div key={title} className="jb-title-in">
             <div className="flex items-center gap-2">
               {icon && (
                 <span className="material-symbols-outlined text-primary text-xl lg:text-2xl">

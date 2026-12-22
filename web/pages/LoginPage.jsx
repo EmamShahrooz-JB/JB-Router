@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import BrandMark from "@/shared/components/BrandMark";
@@ -29,6 +29,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [mustChange, setMustChange] = useState(false);
   const [newPassword, setNewPassword] = useState("");
+  const cardRef = useRef(null);
+
+  // A refused sign-in shakes the card once, like a head saying no.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!error || !card) return;
+    card.classList.remove("jb-shake");
+    void card.offsetWidth; // restart the animation when the same error comes back
+    card.classList.add("jb-shake");
+  }, [error, loading]);
 
   useEffect(() => {
     if (retryAfter <= 0) return undefined;
@@ -132,7 +142,7 @@ export default function LoginPage() {
         <ThemeToggle variant="card" />
       </div>
 
-      <div className="relative z-10 w-full max-w-md jb-page-enter">
+      <div className="relative z-10 w-full max-w-md jb-page-enter jb-stagger">
         <div className="mb-7 flex flex-col items-center text-center">
           <h1 className="text-text-main">
             <BrandMark variant="wordmark" size={38} title={APP_INFO.name} className="max-w-full" />
@@ -146,7 +156,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <div className="rounded-[22px] lg-surface p-6">
+        <div ref={cardRef} className="rounded-[22px] lg-surface p-6">
           {status.setupRequired ? (
             <div className="flex flex-col gap-3 text-sm">
               <div className="flex items-start gap-2 rounded-[12px] border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-amber-700 dark:text-amber-300">

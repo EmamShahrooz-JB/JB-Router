@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import PropTypes from "prop-types";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -8,6 +8,7 @@ import { cn } from "@/shared/utils/cn";
 import { APP_CONFIG } from "@/shared/constants/config";
 import { MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
 import useSettingsStore from "@/store/settingsStore";
+import { useSlidingIndicator, pillStyle } from "@/shared/hooks/useSlidingIndicator";
 import BrandMark from "./BrandMark";
 import { useUpdateStatus } from "@/shared/services/updatesClient.js";
 
@@ -104,6 +105,11 @@ export default function Sidebar({ onClose }) {
     if (onMediaPage) setMediaOpen(true);
   }, [onMediaPage]);
 
+  // One pill slides to the active entry. Until it is measured (or while this
+  // sidebar is hidden) every entry keeps its own static highlight.
+  const navRef = useRef(null);
+  const pill = useSlidingIndicator(navRef, ".lg-nav-active", `${pathname}|${mediaOpen}`);
+
   // Release check runs in the background; it must never block the UI.
   const isActive = (href) => {
     if (href === "/dashboard/endpoint") {
@@ -135,7 +141,8 @@ export default function Sidebar({ onClose }) {
       </div>
 
       {/* Navigation */}
-      <nav aria-label="Main navigation" className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto custom-scrollbar">
+      <nav ref={navRef} aria-label="Main navigation" className={cn("relative flex-1 px-3 py-1 space-y-0.5 overflow-y-auto custom-scrollbar", pill.rect && "jb-nav-sliding")}>
+        <span aria-hidden="true" data-animate={pill.animate} className="jb-pill jb-nav-pill" style={pillStyle(pill.rect)} />
         {navItems.map((item) => (
           <NavLink key={item.href} item={item} active={isActive(item.href)} onClose={onClose} />
         ))}

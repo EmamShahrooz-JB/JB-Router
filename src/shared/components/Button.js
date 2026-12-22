@@ -35,7 +35,8 @@ export default function Button({
     <button
       type={type}
       className={cn(
-        "lg-btn inline-flex items-center justify-center gap-2 font-semibold cursor-pointer whitespace-nowrap",
+        "lg-btn jb-btn inline-flex items-center justify-center gap-2 font-semibold cursor-pointer whitespace-nowrap",
+        (variant === "primary" || variant === "danger" || variant === "success") && "jb-btn-sheen",
         "transition-all duration-150 ease-out",
         "active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100",
         variants[variant],

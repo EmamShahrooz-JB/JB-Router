@@ -15,6 +15,9 @@ export default function BrandMark({ size = 28, variant = "monogram", className =
   const art = variant === "wordmark" ? WORDMARK : MONOGRAM;
   const [x, y, w, h] = art.viewBox;
   const [dx, dy, dw, dh, dr] = art.dash;
+  const dotXs = art.dots.map(([cx]) => cx);
+  const fromX = Math.min(...dotXs);
+  const travel = Math.max(...dotXs) - fromX;
   return (
     <svg
       height={size}
@@ -28,6 +31,10 @@ export default function BrandMark({ size = 28, variant = "monogram", className =
         <circle key={cx} cx={cx} cy={cy} r={r} fill={BRAND_CORAL} />
       ))}
       <rect className={animate ? "jb-mark-route" : undefined} x={dx} y={dy} width={dw} height={dh} rx={dr} fill={BRAND_CORAL} />
+      {/* A signal that travels along the route: once when the mark appears, again on hover. */}
+      {animate && (
+        <circle className="jb-mark-signal" cx={fromX} cy={art.dots[0][1]} r={dh * 0.42} fill="#FFE4DD" style={{ "--jb-signal-dx": `${travel}px` }} />
+      )}
     </svg>
   );
 }

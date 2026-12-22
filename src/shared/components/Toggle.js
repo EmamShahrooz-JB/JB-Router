@@ -50,7 +50,7 @@ export default function Toggle({
       >
         <span
           className={cn(
-            "pointer-events-none inline-block rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.20)]",
+            "jb-toggle-thumb pointer-events-none inline-block rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.20)]",
             "transform transition duration-300 [transition-timing-function:var(--lg-ease-spring)]",
             checked ? sizes[size].translate : "translate-x-0.5",
             sizes[size].thumb,

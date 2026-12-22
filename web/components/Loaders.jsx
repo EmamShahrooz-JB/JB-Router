@@ -37,7 +37,7 @@ export function BrandLoader({ label, idle = false }) {
   return (
     <div role="status" className="flex flex-col items-center gap-4 jb-fade-in">
       <div className={`relative flex size-16 items-center justify-center rounded-[20px] border border-border bg-surface text-text-main shadow-lg ${idle ? "" : "jb-breathe"}`}>
-        <BrandMark size={21} title="" animate={!idle} />
+        <BrandMark size={21} title="" animate={!idle} className={idle ? "" : "jb-mark-live"} />
         {!idle && <span aria-hidden="true" className="jb-orbit absolute -inset-2 rounded-[26px] border-2 border-transparent border-t-primary/70" />}
       </div>
       <div className="text-center">

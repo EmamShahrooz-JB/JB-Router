@@ -3,6 +3,29 @@
 All notable changes to JB-Router are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.2.0
+
+More motion in the dashboard.
+
+### Added
+- Sidebar: one highlight slides from the old entry to the new one, and the icon of the new entry pops.
+- Segmented controls (for example Overview / Details and the time range on Usage): the selected chip slides between the options.
+- Theme switch: the new theme spreads out in a circle from the theme button, and the sun / moon icon turns in. Browsers without view transitions switch at once, as before.
+- Cards rise into place one after another when a page opens. Clickable cards lift slightly under the pointer.
+- Usage: the totals count up to their value.
+- Buttons: a band of light crosses filled buttons on hover and the icon leans in. Switches stretch while held down.
+- Sign-in: the page builds up in steps, and the card shakes once when the password is refused.
+- Logo: a signal travels along the route when the logo appears, while it is hovered, and continuously on the loading screen.
+- The page title slides in when you move to another page.
+
+### Notes
+- All of this is switched off when the system asks for reduced motion.
+
+### Known issues
+- A release that adds a Durable Object migration or a new kind of binding cannot be installed from the dashboard; deploy it with `npm run deploy`.
+- The dashboard can pause for a few seconds while Cloudflare switches versions.
+- New interface text for updates is in English only.
+
 ## 1.1.4
 
 Fixes changing the password.
