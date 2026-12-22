@@ -59,7 +59,7 @@ The first deploy to a new account needs a few seconds before the Durable Object 
 
 ## Addresses and HTTPS
 
-The Worker answers at its `workers.dev` address and at the custom domain listed under `routes` in `wrangler.jsonc`. Sessions are per address: signing in at one does not sign you in at the other.
+The Worker answers only at the custom domain listed under `routes` in `wrangler.jsonc`. The `workers.dev` address and the preview addresses are switched off there (`workers_dev` and `preview_urls`). To deploy without a domain of your own, remove `routes` and set `workers_dev` to `true`.
 
 Plain HTTP is not served. The API redirects reads to HTTPS and refuses writes with `403 https_required`; the dashboard page moves itself to HTTPS before it loads. Local development over `http://localhost` is unaffected.
 

@@ -39,9 +39,11 @@
 
   // Addresses. The custom domain's zone (jb-router.ir) is in the same Cloudflare
   // account; Cloudflare creates the DNS record and the certificate itself.
-  // workers_dev is set explicitly because adding a route turns it off by default.
+  // The workers.dev address and the per-version preview addresses are off: the
+  // custom domain is the only way in.
   "routes": [{ "pattern": "admin.jb-router.ir", "custom_domain": true }],
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
 
   // RouterCore: single-writer state + routing engine (SQLite-backed Durable Object).
   "durable_objects": {

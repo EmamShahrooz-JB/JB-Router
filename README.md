@@ -32,7 +32,9 @@ npx wrangler secret put INITIAL_PASSWORD   # the dashboard password; choose a lo
 npm run deploy
 ```
 
-`npm run deploy` runs the tests, builds the dashboard and the Worker, checks the bundle, and publishes. Wrangler prints the address, for example `https://jb-router.<your-subdomain>.workers.dev`.
+`npm run deploy` runs the tests, builds the dashboard and the Worker, checks the bundle, and publishes. Wrangler prints the address.
+
+`wrangler.jsonc` publishes to the custom domain `admin.jb-router.ir` and keeps the `workers.dev` address off. Before deploying to your own account, put your domain in `routes` (its zone must be in the same Cloudflare account), or remove `routes` and set `workers_dev` to `true` to get `https://jb-router.<your-subdomain>.workers.dev`.
 
 Open that address, sign in with the password you set, then:
 
